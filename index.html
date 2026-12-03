@@ -3576,7 +3576,7 @@ const GYM_DOOR = { x: 696, y: 914, nx: 0, ny: 1, hw: 12 };
 // Big car park behind (east of) the kitchen and dining room: three rows of nose-in bays, driveways between them,
 // light poles. Most bays are taken by utes.
 const BIG_PARK = { x0: 895, x1: 1215, y0: 815, y1: 1135 }, BP_ROWS = [935, 1055, 1170], BP_BAYS = Array.from({ length: 10 }, (_, k) => 836 + k * 30);
-const BP_UTES = []; BP_ROWS.forEach((rx, r) => BP_BAYS.forEach((by, k) => { if (!(rx === MY_BAY.x && by === MY_BAY.y) && hash(r * 13 + k * 7.1) < .72) BP_UTES.push({ x: rx, y: by, col: ['#f4f4f4', '#f4f4f4', '#e9e9e9', '#c62828', '#1d5fb4', '#2f2f33', '#9aa3a8'][Math.floor(hash(r * 5 + k * 3.3) * 7)] }); }));
+const BP_UTES = []; BP_ROWS.forEach((rx, r) => BP_BAYS.forEach((by, k) => { if (!(rx === MY_BAY.x && by === MY_BAY.y) && hash(r * 13 + k * 7.1) < .72) BP_UTES.push({ x: rx, y: by, col: ['#f4f4f4', '#f1efe8', '#f4f4f4'][Math.floor(hash(r * 5 + k * 3.3) * 3)], _c: ['#f4f4f4', '#f4f4f4', '#e9e9e9', '#c62828', '#1d5fb4', '#2f2f33', '#9aa3a8'][Math.floor(hash(r * 5 + k * 3.3) * 7)] }); }));
 const BP_LIGHTS = [[995, 830], [958, 1128], [1112, 830], [1112, 1120]];
 // L-shaped dirt road out of the car park: south from the end of the first driveway, past the basketball court, then a
 // right turn onto the camp road the crew bus uses (same dirt road). [x0, y0, x1, y1] for each leg.
@@ -3651,6 +3651,9 @@ const CAMP_SOLID = [...CAMP_TREES.map(([x, y]) => ({ x: x - 3, y: y - 3, w: 6, h
   { x: 755, y: 1097, w: 120, h: 6 }, { x: 770, y: 1103, w: 90, h: 11 }, ...MESS_POSTS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 })), { x: 718, y: 1036, w: 12, h: 7 }, { x: 744, y: 1060, w: 7, h: 14 },
   ...MESS_SMALL.map(([x, y]) => ({ x: x - 16, y: y - 16, w: 32, h: 32 })), { x: MESS_BIG.x - 16, y: MESS_BIG.y - MESS_BIG.len / 2 - 2, w: 32, h: MESS_BIG.len + 4 },
   ...BP_UTES.map(u => ({ x: u.x - 32, y: u.y - 13, w: 64, h: 26 })), ...BP_LIGHTS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 }))];
+// hub lawn, as seen from the dining room: two flagpoles (Australian and Aboriginal flags), a big grey rock with an old wagon wheel against it
+const HUB_FLAGS = [[722, 1028, 'aus'], [760, 1062, 'abo']], HUB_ROCK = { x: 742, y: 1046 };
+CAMP_SOLID.push(...HUB_FLAGS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 })), { x: HUB_ROCK.x - 8, y: HUB_ROCK.y - 6, w: 16, h: 12 });
 const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID.some(b => x > b.x - 6 && x < b.x + b.w + 6 && y > b.y - 6 && y < b.y + b.h + 6);
 const atDoor = (d, p) => { const dx = p.x - d.x, dy = p.y - d.y, n = dx * d.nx + dy * d.ny, l = Math.abs(dx * d.ny - dy * d.nx); return n > 0 && n < 16 && l < d.hw; };
 let wp = { x: 0, y: 0, dir: 0, ph: 0 }, wStage = 0, wRoom = 0, wT = 0, wWrong = 0, wCamH = 0, wCam = null;
@@ -4888,9 +4891,9 @@ function campUteModel(x, y, col, low) {
   B(13, 0, 2, 20, 32.5, 34, '#1f2326'); for (const v of [-7, -2.5, 2, 6.5]) B(13.6, v, .6, 3.5, 32.7, 33.8, '#fff6c0');   // LED light bar
   B(-6, 0, 3, 3, 32.5, 36, '#ff7a12', '#ffb04a');                    // amber beacon
   B(16, 12.4, 2.2, 2.2, 14, 33, '#1c1f22'); B(17.5, 12.4, 3, 2.6, 33, 35, '#1c1f22');   // snorkel
-  for (const s of [-1, 1]) { B(16, s * 13.4, 2, 1, 23, 27, '#26292c'); B(2, s * 12.1, 26, .4, 13, 14.5, s < 0 ? '#d42020' : '#d42020'); }   // mirrors, reflective tape
+  for (const s of [-1, 1]) { B(16, s * 13.4, 2, 1, 23, 27, '#26292c'); B(2, s * 12.1, 26, .4, 13, 14.5, '#f2c200'); B(23, s * 11.6, 16, .4, 13, 14.5, '#f2c200'); }   // mirrors, yellow reflective tape
   B(-21, 0, 22, 25, 12, 13.5, '#a9b0b6', '#c7cdd2');                  // alloy tray
-  for (const s of [-1, 1]) { B(-21, s * 12, 22, 1, 13.5, 19, '#b7bec4', '#d3d8dc'); B(-21, s * 12.6, 22, .3, 14, 15.5, '#e8e8e8'); }   // drop sides + white tape
+  for (const s of [-1, 1]) { B(-21, s * 12, 22, 1, 13.5, 19, '#b7bec4', '#d3d8dc'); B(-21, s * 12.6, 22, .3, 14, 15.5, '#f2c200'); }   // drop sides + yellow tape
   B(-31.5, 0, 1, 25, 13.5, 19, '#b7bec4', '#d3d8dc'); B(-10.5, 0, 1.2, 25, 13.5, 31, '#8f979d', '#aab1b7');   // tailgate, headboard
   B(-24, 0, 12, 20, 13.5, 20, '#c4cacf', '#dde1e4');                 // toolbox on the tray
   for (const s of [-1, 1]) { B(-32, s * 9.5, 1, 4, 11, 13, '#d01818'); B(-30, s * 9, 1, 6, 1, 7, '#151515'); }   // tail lights, mudflaps
@@ -5022,16 +5025,18 @@ function drawWalk() {
   for (let x = 0; x <= W; x += 8) { const a = x - wCamH * 260; ctx.lineTo(x, hor - 22 - 16 * Math.sin(a / 70) - 12 * Math.sin(a / 29 + 1.3) - 6 * Math.sin(a / 13)); }
   ctx.lineTo(W, hor + 1); ctx.fill(); rect(0, hor, W, H - hor, '#c8b18f');
   wFlat(-3000, -3000, 6922, 4700, '#b99a6e'); wFlat(-3000, 1690, 6922, 110, '#a9855f'); wFlat(-3000, 1800, 6922, 3000, '#b49a74');
-  for (const p of CAMP_PODS) {   // courtyards: dry grass, a worn red-dirt patch, a green tinge where the sprinkler reaches
-    wFlat(p.x + POD_SIDE, p.y, POD_W - 2 * POD_SIDE, POD_H - POD_BOT, '#b39a6a', .1);
-    wFlat(p.x + POD_SIDE + 10 + p.dirt * 20, p.y + 18 + p.dirt * 14, 44, 30, '#a8673f', .11);
-    wFlat(p.x + POD_SIDE + 4, p.y + POD_H - POD_BOT - 14, 30 + p.dirt * 30, 10, '#8c9a5a', .11);
+  for (const p of CAMP_PODS) {   // courtyards: watered green lawn with a red-dirt border, worn bare patches where everyone cuts across
+    wFlat(p.x + POD_SIDE, p.y, POD_W - 2 * POD_SIDE, POD_H - POD_BOT, '#b4552f', .1);
+    wFlat(p.x + POD_SIDE + 20, p.y + 6, POD_W - 2 * POD_SIDE - 40, POD_H - POD_BOT - 12, '#5f9a3e', .11);
+    wFlat(p.x + POD_SIDE + 26 + p.dirt * 16, p.y + 18 + p.dirt * 14, 26, 20, '#a8946c', .12);
+    wFlat(p.x + POD_SIDE + 30, p.y + 50 - p.dirt * 10, 14, 10, '#9c8a64', .12);
   }
-  wFlat(640, 998, 140, 90, '#6f9a45', .1);   // hub lawn
+  wFlat(632, 990, 156, 106, '#b4552f', .09);   // hub lawn's red-dirt border
+  wFlat(640, 998, 140, 90, '#5f9a3e', .1);   // hub lawn
   for (const [x, y, w, h] of [[778, 1318, 94, 2], [778, 1490, 94, 2], [778, 1318, 2, 174], [870, 1318, 2, 174], [778, 1404, 94, 2]]) wFlat(x, y, w, h, '#fff', .2);
-  for (const x of [30, 225, 420, 617]) wFlat(x - 5, 270, 10, x === 617 ? 480 : 1190, '#c4b8a3', .15);   // concrete walkways between the pod columns
-  for (const y of POD_ROWS.slice(1)) wFlat(-150, y - 30, 780, 10, '#c4b8a3', .15);   // and between the rows
-  wFlat(-150, 1450, 780, 10, '#c4b8a3', .15); wFlat(540, 1450, 10, 280, '#c4b8a3', .15);   // down to the crew bus
+  for (const x of [30, 225, 420, 617]) { const L = x === 617 ? 480 : 1190; wFlat(x - 9, 270, 18, L, '#b4552f', .14); wFlat(x - 6, 270, 12, L, '#d4a58c', .15); for (let y = 290; y < 270 + L; y += 26) wFlat(x - 6, y, 12, .7, '#b98f78', .155); }   // pink concrete walkways between the pod columns, red dirt along their edges
+  for (const y of POD_ROWS.slice(1)) { wFlat(-150, y - 33, 780, 16, '#b4552f', .14); wFlat(-150, y - 30, 780, 10, '#d4a58c', .15); }   // and between the rows
+  wFlat(-150, 1450, 780, 10, '#d4a58c', .15); wFlat(540, 1450, 10, 280, '#d4a58c', .15);   // down to the crew bus
   wFlat(BIG_PARK.x0, BIG_PARK.y0, BIG_PARK.x1 - BIG_PARK.x0, BIG_PARK.y1 - BIG_PARK.y0, '#4b4e52', .08);   // sealed car park
   wFlat(BIG_PARK.x1, 950, CAMP_W - BIG_PARK.x1 + 400, 60, '#8f7a5e', .07);                                        // access road off the east
   for (const rx of BP_ROWS) { for (let k = 0; k <= 10; k++) wFlat(rx - 34, 821 + k * 30, 68, 1.4, '#e8e8e8', .1); wFlat(rx + 34, 821, 1.4, 300, '#e8e8e8', .1); }   // bay lines
@@ -5044,10 +5049,12 @@ function drawWalk() {
     for (const k of [.3, .7]) vert ? wFlat(x0 + (x1 - x0) * k - 2, y0, 4, y1 - y0, '#a5734d', .07) : wFlat(x0, y0 + (y1 - y0) * k - 2, x1 - x0, 4, '#a5734d', .07);
   }
   // lawn courtyard: mown stripes, garden edging and concrete paths linking the schedule office, shop & reception and dining room
-  for (let k = 0; k < 7; k++) wFlat(642 + k * 20, 1000, 10, 86, '#79a64c', .11);
+  for (let k = 0; k < 7; k++) wFlat(642 + k * 20, 1000, 10, 86, '#6aa646', .11);
+  wFlat(712, 1018, 60, 52, '#b19a72', .115); wFlat(730, 1036, 30, 24, '#a48c66', .118);   // the worn bare patch round the flagpoles and the rock
   for (const [x, y, w, h] of [[640, 996, 140, 2], [640, 1086, 140, 2], [638, 996, 2, 92], [778, 996, 2, 92]]) wFlat(x, y, w, h, '#8a7a62', .12);
-  for (const [x, y, w, h] of [[663, 995, 14, 14], [663, 1003, 120, 12], [771, 972, 14, 43], [684, 1009, 13, 81]]) wFlat(x, y, w, h, '#c8c2b4', .14);
-  for (const v of CAMP_VERANDAS) { const ex = v.nx * 18, ey = v.ny * 18; wPoly([[v.x1, v.y1, .3], [v.x2, v.y2, .3], [v.x2 + ex, v.y2 + ey, .3], [v.x1 + ex, v.y1 + ey, .3]], '#c58a5e'); }
+  for (const [x, y, w, h] of [[663, 995, 14, 14], [663, 1003, 120, 12], [771, 972, 14, 43], [684, 1009, 13, 81]]) wFlat(x, y, w, h, '#d4a58c', .14);
+  for (const [x0, y0, w, h] of [[624, 760, 12, 225], [883, 830, 10, 300]]) { wFlat(x0, y0, w, h, '#3b2c22', .13); for (let k = 0; k < 3; k++) wFlat(x0 + 2 + k * 3.5, y0, .5, h, '#151515', .135); }   // mulch garden beds with black drip lines
+  for (const v of CAMP_VERANDAS) { const ex = v.nx * 18, ey = v.ny * 18; wPoly([[v.x1, v.y1, .3], [v.x2, v.y2, .3], [v.x2 + ex, v.y2 + ey, .3], [v.x1 + ex, v.y1 + ey, .3]], '#d2a48b'); }
   const ents = [], add = (x, y, fn) => { const f = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (Math.abs(lat) < f * .72 + 140) ents.push({ f, fn }); };   // skip things well off to the side
   const [kx, ky, kw, kh] = CAMP_BIG.kitchen, [mx, my, mw, mh] = CAMP_BIG.mess, [ox, oy, ow, oh] = CAMP_BIG.office;
   // a building between the chase camera and the walker is drawn see-through so you never lose sight of yourself
@@ -5055,17 +5062,17 @@ function drawWalk() {
   const ghost = (x, y, w, h, fn) => () => { const g = blocksView(x, y, w, h); if (g) ctx.globalAlpha = .28; fn(); ctx.globalAlpha = 1; };
   const near2 = (x, y, r = 240) => Math.hypot(x - wCam.x, y - wCam.y) < r;
   for (const b of [...CAMP_WINGS, ...CAMP_DECOR]) add(b.x + b.w / 2, b.y + b.h / 2, ghost(b.x, b.y, b.w, b.h, () => {
-    wBox(b.x + b.w / 2, b.y + b.h / 2, b.w, b.h, 0, 30, '#cbbf9f', b.roof);                               // beige transportable, cream roof
-    wBox(b.x + b.w / 2, b.y + b.h / 2, b.w, b.h, 0, 2.2, '#c0392b', '#c0392b');                            // red skirting along the base
+    wBox(b.x + b.w / 2, b.y + b.h / 2, b.w, b.h, 0, 30, '#cdc5b3', '#d9d6cd');                               // beige-grey weatherboard transportable, pale Colorbond roof
+    wBox(b.x + b.w / 2, b.y + b.h / 2, b.w + .3, b.h + .3, 0, 2.2, '#8f8a80', '#8f8a80');                     // grey skirting along the base
     if (near2(b.x + b.w / 2, b.y + b.h / 2, 170)) {   // horizontal cladding lines on the faces you can see
       const F = [[b.x, b.y, b.x + b.w, b.y, 0, -1], [b.x + b.w, b.y + b.h, b.x, b.y + b.h, 0, 1], [b.x, b.y + b.h, b.x, b.y, -1, 0], [b.x + b.w, b.y, b.x + b.w, b.y + b.h, 1, 0]];
       for (const [x1, y1, x2, y2, nx, ny] of F) { if ((wCam.x - x1) * nx + (wCam.y - y1) * ny <= 0) continue;
-        for (let z = 6; z < 29; z += 4.5) wPoly([[x1 + nx * .15, y1 + ny * .15, z], [x2 + nx * .15, y2 + ny * .15, z], [x2 + nx * .15, y2 + ny * .15, z + .55], [x1 + nx * .15, y1 + ny * .15, z + .55]], '#b3a789'); }
+        for (let z = 5; z < 29; z += 3) wPoly([[x1 + nx * .15, y1 + ny * .15, z], [x2 + nx * .15, y2 + ny * .15, z], [x2 + nx * .15, y2 + ny * .15, z + .45], [x1 + nx * .15, y1 + ny * .15, z + .45]], '#b5ad9b'); }
     }
     if (b.special) wText(b.special, b.x + b.w / 2, b.y + b.h / 2, 33, 7, b.special === 'MEDIC' ? '#2f7a46' : '#33424f');
   }));
   for (const [o, n, roof] of [[CAMP_BIG.kitchen, 'DINING ROOM', '#6f7d3c'], [CAMP_BIG.office, 'SCHEDULE OFFICE', '#1d5fb4'], [CAMP_BIG.shop, 'SHOP', '#c62828'], [CAMP_BIG.gym, 'GYM', '#3a3f44']])
-    add(o[0] + o[2] / 2, o[1] + o[3] / 2, ghost(o[0], o[1], o[2], o[3], () => { const bh = o === CAMP_BIG.office || o === CAMP_BIG.kitchen ? 48 : o === CAMP_BIG.shop || o === CAMP_BIG.gym ? 40 : 30; wBox(o[0] + o[2] / 2, o[1] + o[3] / 2, o[2], o[3], 0, bh, '#d9d4c4', roof); if (o !== CAMP_BIG.kitchen && o !== CAMP_BIG.shop && o !== CAMP_BIG.gym) wText(n, o[0] + o[2] / 2, o[1] + o[3] / 2, bh + 4, 11, '#fff'); }));   // the dining room's sign is over its doors
+    add(o[0] + o[2] / 2, o[1] + o[3] / 2, ghost(o[0], o[1], o[2], o[3], () => { const bh = o === CAMP_BIG.office || o === CAMP_BIG.kitchen ? 48 : o === CAMP_BIG.shop || o === CAMP_BIG.gym ? 40 : 30; wBox(o[0] + o[2] / 2, o[1] + o[3] / 2, o[2], o[3], 0, bh, '#cdc5b3', '#d2cfc6'); wBox(o[0] + o[2] / 2, o[1] + o[3] / 2, o[2] + .3, o[3] + .3, 0, 2.2, '#8f8a80', '#8f8a80'); if (o !== CAMP_BIG.kitchen && o !== CAMP_BIG.shop && o !== CAMP_BIG.gym) wText(n, o[0] + o[2] / 2, o[1] + o[3] / 2, bh + 4, 11, '#fff'); }));   // the dining room's sign is over its doors
   const cols = ['#f4f4f4', '#eeeeee', '#ffffff'];
   CAR_SPOTS.forEach((c, i) => add(c.x + c.w / 2, c.y + c.h / 2, () => { campUteModel(c.x + c.w / 2, c.y + c.h / 2, c.mine ? '#f4f4f4' : cols[i]); if (c.mine) wText('YOUR UTE', c.x + c.w / 2, c.y + c.h / 2, 48, 9, '#fff'); }));
   const doorEnt = (d, on, label) => add(d.x + d.nx * 2, d.y + d.ny * 2, () => {
@@ -5135,12 +5142,18 @@ function drawWalk() {
   CAMP_VERANDAS.forEach(v => {   // covered concrete verandah with posts and a see-through roof so the doors stay visible
     const L = Math.hypot(v.x2 - v.x1, v.y2 - v.y1), mx = (v.x1 + v.x2) / 2 + v.nx * 9, my = (v.y1 + v.y2) / 2 + v.ny * 9, ex = v.nx * 18, ey = v.ny * 18;
     add(mx, my, () => {
-      wPoly([[v.x1, v.y1, .25], [v.x2, v.y2, .25], [v.x2 + ex, v.y2 + ey, .25], [v.x1 + ex, v.y1 + ey, .25]], '#c48a66');   // red-stained slab
-      for (let i = 0; i <= v.n; i++) { const f = i / v.n; wBox(v.x1 + (v.x2 - v.x1) * f + v.nx * 16, v.y1 + (v.y2 - v.y1) * f + v.ny * 16, 1.4, 1.4, 0, 25, '#efe3bd', '#efe3bd'); }
-      wPoly([[v.x1, v.y1, 27], [v.x2, v.y2, 27], [v.x2 + ex, v.y2 + ey, 25], [v.x1 + ex, v.y1 + ey, 25]], 'rgba(236,226,192,.62)');   // skillion roof sloping off the building
+      wPoly([[v.x1, v.y1, .25], [v.x2, v.y2, .25], [v.x2 + ex, v.y2 + ey, .25], [v.x1 + ex, v.y1 + ey, .25]], '#d2a48b');   // pink-red concrete slab
+      for (let i = 0; i <= v.n; i++) { const f = i / v.n; wBox(v.x1 + (v.x2 - v.x1) * f + v.nx * 16, v.y1 + (v.y2 - v.y1) * f + v.ny * 16, 1.8, 1.8, 0, 25, '#e4dcc6', '#e4dcc6'); }   // cream posts
+      wPoly([[v.x1, v.y1, 27], [v.x2, v.y2, 27], [v.x2 + ex, v.y2 + ey, 25], [v.x1 + ex, v.y1 + ey, 25]], 'rgba(216,210,194,.86)');   // flat pale roof sloping off the building
+      wPoly([[v.x1 + ex, v.y1 + ey, 25], [v.x2 + ex, v.y2 + ey, 25], [v.x2 + ex, v.y2 + ey, 23.6], [v.x1 + ex, v.y1 + ey, 23.6]], '#e4dcc6');   // gutter
     });
   });
   CAMP_DOORS.forEach((d, i) => {
+    add(d.x + d.nx * 3.5, d.y + d.ny * 3.5, () => { if (!near2(d.x, d.y, 180)) return; const hz = d.ny !== 0; wBox(d.x + d.nx * 3.6, d.y + d.ny * 3.6, hz ? 8 : 4.5, hz ? 4.5 : 8, .3, .7, '#3b3f42', '#4a4f53'); });   // rubber door mat
+    if (i % 3 === 2) add(d.x + d.nx * 9 - d.dx * 6, d.y + d.ny * 9 - d.dy * 6, () => { if (!near2(d.x, d.y, 180)) return; const cx = d.x + d.nx * 9 - d.dx * 6, cy = d.y + d.ny * 9 - d.dy * 6;   // black outdoor chair
+      wBox(cx, cy, 4.5, 4.5, 6, 7, '#1d2023', '#2b2f33'); for (const [a, b] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) wBox(cx + a, cy + b, .5, .5, 0, 6, '#1d2023', '#1d2023'); wBox(cx - d.nx * 2, cy - d.ny * 2, d.ny ? 4.5 : .6, d.ny ? .6 : 4.5, 7, 13, '#1d2023', '#2b2f33'); });
+    if (i % 2 === 0 && d.nx) add(d.x - d.nx * 25, d.y - d.ny * 25, () => { if (!near2(d.x, d.y, 200)) return; const ax = d.x - d.nx * 26.5;   // split-system aircon on the back wall, hot water unit every other room
+      wBox(ax, d.y, 3, 7, 1.5, 7, '#eceeef', '#f6f7f7'); wBox(ax - d.nx * 1.55, d.y, .2, 4.4, 2.5, 6.2, '#9aa0a4', '#9aa0a4'); if (i % 4 === 0) wBox(ax, d.y + d.dy * 6, 3.4, 3.4, 0, 16, '#e3e5e6', '#eef0f1'); });
     if (i % 2 === 0) add(d.x + d.nx * 7, d.y + d.ny * 7, () => { if (!near2(d.x, d.y, 200)) return; const c = hash(i) < .5 ? '#f2efe6' : '#6b7278'; wBox(d.x + d.nx * 6 + d.dx * 8, d.y + d.ny * 6 + d.dy * 8, 5, 5, 0, 5, c, c); wBox(d.x + d.nx * 4 + d.dx * 8, d.y + d.ny * 4 + d.dy * 8, 5, 1.5, 5, 11, c, c); });   // plastic or steel chair outside the room
     if (i % 4 === 1) add(d.x + d.nx * 2, d.y + d.ny * 2, () => { if (!near2(d.x, d.y, 200)) return; const ex = d.x + d.nx * .8 + d.dx * 7.5, ey = d.y + d.ny * .8 + d.dy * 7.5; wBox(ex, ey, 1.6, 1.6, 9, 14, '#d42020', '#e53935'); });   // fire extinguisher on the wall
     if (d.last && i % 2 === 0) add(d.x + d.nx * 8, d.y + d.ny * 8, () => wBox(d.x + d.nx * 8 + d.dx * 9, d.y + d.ny * 8 + d.dy * 9, 5, 5, 0, 9, '#3f6b4a', '#4f7d58'));   // green wheelie bin
@@ -5173,7 +5186,43 @@ function drawWalk() {
       wBox(x, y, 7 * k, 5 * k, 0, 3 * k, '#8e3f22', '#a04a28'); if (!far) wBox(x + 4 * k, y + 3 * k, 4 * k, 3 * k, 0, 2 * k, '#7d3720', '#94452a');
     });
   }
-  for (const [tx, ty] of CAMP_TREES) add(tx, ty, () => {   // olive-type courtyard trees
+  // the hub lawn's flagpoles, flags waving, and the rock with an old wagon wheel against it
+  for (const [fx, fy, kind] of HUB_FLAGS) add(fx, fy, () => {
+    wBox(fx, fy, 2.4, 2.4, 0, 1.2, '#bdb7a8', '#cfc9ba'); wBox(fx, fy, 1, 1, 1.2, 88, '#e6e8ea', '#f4f5f6'); wBox(fx, fy, 1.6, 1.6, 88, 89.5, '#d9dcde', '#eef0f1');
+    const N = 6, L = 30, H2 = 16, wave = u => Math.sin(wT * 3 + u * 4) * 2.2 * u, pt = (u, v) => [fx - u * L * .72, fy + u * L * .7 + wave(u), 86 - v * H2 - u * 1.5];
+    const band = (u0, u1, v0, v1, col) => wPoly([pt(u0, v0), pt(u1, v0), pt(u1, v1), pt(u0, v1)], col);
+    for (let k = 0; k < N; k++) { const u0 = k / N, u1 = (k + 1) / N;
+      if (kind === 'abo') { band(u0, u1, 0, .5, '#141414'); band(u0, u1, .5, 1, '#c8102e'); }
+      else { band(u0, u1, 0, 1, '#1a2a6c'); if (k < 3) { band(u0, u1, .2, .3, '#fff'); band(u0, u1, .23, .27, '#c8102e'); } } }
+    if (kind === 'abo') { const c = pt(.5, .5); campOval(c[0], c[1], c[2] - 2.5, 3.2, 3.2, 3.2, '#ffd100'); }
+    else for (const [u, v] of [[.2, .75], [.7, .3], [.75, .6], [.85, .85], [.6, .8]]) { const a = pt(u, v); campOval(a[0], a[1], a[2], .9, .9, .9, '#fff'); }
+  });
+  add(HUB_ROCK.x, HUB_ROCK.y, () => {
+    const { x, y } = HUB_ROCK; campOval(x, y, 9, 8, 6, 10, '#8d9196'); campOval(x - 2, y - 1, 17, 6.5, 5, 6, '#a3a7ac'); campOval(x + 2, y + 1, 4, 8.5, 6.5, 5, '#7d8186');   // grey granite boulder
+    const wx = x - 9, wy = y + 4;   // wagon wheel leaning against it: rim, spokes, hub
+    for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283, b = (k + 1) / 12 * 6.283; wPoly([[wx, wy + Math.cos(a) * 5, 5 + Math.sin(a) * 5], [wx, wy + Math.cos(b) * 5, 5 + Math.sin(b) * 5], [wx - .6, wy + Math.cos(b) * 4.3, 5 + Math.sin(b) * 4.3], [wx - .6, wy + Math.cos(a) * 4.3, 5 + Math.sin(a) * 4.3]], '#6b6e70'); }
+    for (let k = 0; k < 6; k++) { const a = k / 6 * 3.1416; wPoly([[wx - .3, wy + Math.cos(a) * 4.3, 5 + Math.sin(a) * 4.3], [wx - .3, wy - Math.cos(a) * 4.3, 5 - Math.sin(a) * 4.3], [wx - .3, wy - Math.cos(a) * 4.3 + .4, 5 - Math.sin(a) * 4.3 + .4], [wx - .3, wy + Math.cos(a) * 4.3 + .4, 5 + Math.sin(a) * 4.3 + .4]], '#5a4a3a'); }
+    campOval(wx - .4, wy, 5, 1, 1, 1, '#4a4038');
+  });
+  // bunting: orange flags on a rope round the hub lawn and some courtyards, yellow on star pickets along the mulch garden beds
+  const bunting = (pts, col) => { const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, cy = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+    add(cx, cy, () => { if (!near2(cx, cy, 340)) return;
+      for (let k = 0; k < pts.length - 1; k++) { const [x1, y1, z1] = pts[k], [x2, y2, z2] = pts[k + 1], L = Math.hypot(x2 - x1, y2 - y1), n = Math.max(1, Math.round(L / 7));
+        for (let j = 0; j < n; j++) { const f = (j + .5) / n, x = x1 + (x2 - x1) * f, y = y1 + (y2 - y1) * f, z = z1 + (z2 - z1) * f - Math.sin(f * Math.PI) * 3, dx = (x2 - x1) / L * 2, dy = (y2 - y1) / L * 2, fl = Math.sin(wT * 4 + j + k) * .6;
+          const f0 = j / n, z0 = z1 + (z2 - z1) * f0 - Math.sin(f0 * Math.PI) * 3, x0 = x1 + (x2 - x1) * f0, y0 = y1 + (y2 - y1) * f0;
+          wPoly([[x0, y0, z0], [x, y, z], [x, y, z + .35], [x0, y0, z0 + .35]], '#e9e4d6');   // the rope
+          wPoly([[x - dx, y - dy, z], [x + dx, y + dy, z], [x + fl, y + fl * .5, z - 4.2]], col); } } }); };
+  const pickets = xs => xs.forEach(([x, y]) => add(x, y, () => { if (near2(x, y, 300)) { wBox(x, y, 1.2, 1.2, 0, 16, '#e8b100', '#f2c200'); wBox(x, y, 5, 5, 0, .3, '#5a4030', '#6b4a35'); } }));
+  bunting([[636, 994, 13], [784, 994, 13], [784, 1092, 13], [636, 1092, 13], [636, 994, 13]], '#ff7a1a');
+  for (const p of CAMP_PODS) if (p.cone) bunting([[p.x + POD_SIDE + 2, p.y + 4, 13], [p.x + POD_W - POD_SIDE - 2, p.y + 4, 13], [p.x + POD_W - POD_SIDE - 2, p.y + POD_H - POD_BOT - 4, 13]], '#ff7a1a');
+  { const bed = [[630, 770], [630, 840], [630, 910], [630, 978]]; pickets(bed); bunting(bed.map(([x, y]) => [x, y, 15]), '#f2c200'); }
+  { const bed = [[888, 840], [888, 930], [888, 1020], [888, 1120]]; pickets(bed); bunting(bed.map(([x, y]) => [x, y, 15]), '#f2c200'); }
+  for (let k = 0; k < 16; k++) { const b2 = k >= 8, x = b2 ? 885 + hash(k) * 6 : 627 + hash(k) * 6, y = b2 ? 845 + (k - 8) * 34 : 775 + k * 27;   // native shrubs and saplings in the mulch
+    add(x, y, () => { if (!near2(x, y, 280)) return; if (k % 3 === 0) { wBox(x, y, .6, .6, 0, 14, '#6b4a35', '#6b4a35'); campOval(x, y, 15, 3, 3, 2.5, '#7c9b4a'); } else campOval(x, y, 2.4, 3.6, 3.6, 2.4, '#6f8f5a'); }); }
+  for (const [tx, ty] of CAMP_TREES) add(tx, ty, tx === 670 && ty === 1040 ? () => {   // the willowy peppermint by the office: drooping fronds
+    wBox(tx, ty, 1.6, 1.6, 0, 22, '#7a6a55', '#7a6a55'); wBox(tx + 3, ty + 1, 1, 1, 14, 28, '#7a6a55', '#7a6a55');
+    for (const [ox, oy, z, r] of [[0, 0, 26, 11], [-6, 4, 22, 9], [6, -3, 24, 9], [2, 5, 30, 8], [-4, -4, 31, 7]]) { campOval(tx + ox, ty + oy, z, r, r, 5, '#7f9a5e'); campOval(tx + ox * 1.2, ty + oy * 1.2, z - 7, r * .9, r * .9, 4, '#8eaa6a'); }
+  } : () => {   // olive-type courtyard trees
     for (const [ox, oy] of [[-1, 0], [1, .5], [0, -1]]) wBox(tx + ox, ty + oy, 1.3, 1.3, 0, 18, '#a8673f', '#a8673f');   // multi-stemmed trunk
     for (const [ox, oy, z, r] of [[0, 0, 16, 12], [-7, 3, 20, 9], [7, -3, 22, 9], [2, 1, 28, 8]]) campOval(tx + ox, ty + oy, z + 3, r, r, 4.5, '#7d8a5e');
   });
