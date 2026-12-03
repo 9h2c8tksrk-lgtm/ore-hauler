@@ -3653,6 +3653,10 @@ const CAMP_SOLID = [...CAMP_TREES.map(([x, y]) => ({ x: x - 3, y: y - 3, w: 6, h
   ...BP_UTES.map(u => ({ x: u.x - 32, y: u.y - 13, w: 64, h: 26 })), ...BP_LIGHTS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 }))];
 // hub lawn, as seen from the dining room: two flagpoles (Australian and Aboriginal flags), a big grey rock with an old wagon wheel against it
 const HUB_FLAGS = [[722, 1028, 'aus'], [760, 1062, 'abo']], HUB_ROCK = { x: 742, y: 1046 };
+// cream shipping containers: two between the gym and the dining room, two with a dark box trailer at the top end of the big car park
+const CAMP_CONTS = [[745, 938, 60, 22], [1150, 792, 60, 22], [1080, 792, 60, 22]], CAMP_TRAILER = { x: 1012, y: 796 };
+const AMB = BP_UTES.shift();   // the camp ambulance takes the first ute's bay
+CAMP_SOLID.push(...CAMP_CONTS.map(([x, y, w, h]) => ({ x: x - w / 2, y: y - h / 2, w, h })), { x: CAMP_TRAILER.x - 14, y: CAMP_TRAILER.y - 9, w: 28, h: 18 });
 CAMP_SOLID.push(...HUB_FLAGS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 })), { x: HUB_ROCK.x - 8, y: HUB_ROCK.y - 6, w: 16, h: 12 });
 const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID.some(b => x > b.x - 6 && x < b.x + b.w + 6 && y > b.y - 6 && y < b.y + b.h + 6);
 const atDoor = (d, p) => { const dx = p.x - d.x, dy = p.y - d.y, n = dx * d.nx + dy * d.ny, l = Math.abs(dx * d.ny - dy * d.nx); return n > 0 && n < 16 && l < d.hw; };
@@ -5278,6 +5282,29 @@ function drawWalk() {
   // crew bus parked on the camp road: people with bags head between it and the room blocks
   add(600, 1787, () => { wBox(600, 1787, 120, 26, 4, 36, '#f2f2f2', '#dfe3e6'); wBox(600, 1787, 116, 26.4, 20, 30, '#2a4554', '#2a4554'); wBox(600, 1787, 120, 26.6, 12, 15, '#1d5fb4', '#1d5fb4');
     for (const bx of [560, 640]) for (const s2 of [-1, 1]) wWheel(bx, 1787 + s2 * 12, 5, 3); wText('CREW BUS', 600, 1774, 38, 7, '#1d5fb4'); });   // parked on the verge, off the road
+  for (const [cx, cy, cw, ch] of CAMP_CONTS) add(cx, cy, () => {   // 20-foot container: corrugated walls, doors on one end, corner castings
+    wBox(cx, cy, cw, ch, 0, 26, '#e3ddca', '#ece7d6');
+    if (near2(cx, cy, 300)) { for (let u = -cw / 2 + 3; u < cw / 2; u += 3) for (const s of [-1, 1]) wPoly([[cx + u, cy + s * (ch / 2 + .1), 1], [cx + u + 1, cy + s * (ch / 2 + .1), 1], [cx + u + 1, cy + s * (ch / 2 + .1), 25], [cx + u, cy + s * (ch / 2 + .1), 25]], '#cfc8b2');
+      for (const s of [-1, 1]) wPoly([[cx + s * (cw / 2 + .1), cy - .3, 1], [cx + s * (cw / 2 + .1), cy + .3, 1], [cx + s * (cw / 2 + .1), cy + .3, 25], [cx + s * (cw / 2 + .1), cy - .3, 25]], '#a9a28e');
+      for (const a of [-1, 1]) for (const b of [-1, 1]) wBox(cx + a * (cw / 2 - 1), cy + b * (ch / 2 - 1), 2.4, 2.4, 0, 26.3, '#b8b19c', '#c7c0aa'); }
+  });
+  add(CAMP_TRAILER.x, CAMP_TRAILER.y, () => { const { x, y } = CAMP_TRAILER;   // dark grey box trailer on a single axle
+    wBox(x, y, 26, 16, 7, 24, '#4a4d50', '#55595c'); wBox(x + 17, y, 10, 2, 5, 6.5, '#2b2e31', '#2b2e31'); for (const s of [-1, 1]) wWheel(x, y + s * 8.5, 4, 3); });
+  if (AMB) { const { x, y } = AMB, d = (x - wCam.x) * hx + (y - wCam.y) * hy; if (d < 900) add(x, y, () => {   // the camp ambulance, LV01: troop carrier with a high box body, Battenburg checks and light bars
+    const outer = polySink; polySink = [];
+    const B = (u, v, l, w, z0, z1, c, roof = c) => wBox(x + u, y + v, l, w, z0, z1, c, roof);
+    B(0, 0, 60, 20, 5, 9, '#25282b');
+    for (const u of [20, -18]) for (const s of [-1, 1]) wWheel(x + u, y + s * 11.5, 6.2, 5);
+    B(24, 0, 14, 23, 9, 20, '#f6f6f2', '#fff'); B(31.6, 0, 1.4, 15, 11, 18, '#2c3034'); B(34, 0, 2.5, 26, 6, 9, '#1f2326'); B(34, 0, 2, 24, 17, 19, '#1f2326');   // bonnet, grille, bull bar
+    B(8, 0, 20, 24, 9, 32, '#f6f6f2', '#fff'); B(9, 0, 16, 24.2, 21, 30, '#2e4a5b');   // cab and its windows
+    B(-14, 0, 30, 26, 9, 38, '#f6f6f2', '#fbfbf8');                                       // the high box body
+    for (let k = 0; k < 10; k++) for (const s of [-1, 1]) B(-28 + k * 4.4 + 2.2, s * 13.15, 4.4, .3, 15, 21, k % 2 ? '#f2d400' : '#2f9a44');   // yellow and green checks
+    for (const s of [-1, 1]) B(8, s * 12.25, 20, .3, 15, 21, '#f2d400');
+    B(10, 0, 4, 20, 32, 34, '#d42020', '#ff5a4a'); B(-28, 0, 2, 22, 36, 38, '#d42020', '#ff5a4a');   // red light bars
+    B(-29.3, 0, .4, 14, 24, 32, '#f2d400');                                                 // rear door panel
+    const faces = polySink; polySink = outer; faces.sort((a, b) => b.d - a.d); for (const f of faces) wPoly(f.pts, f.col);
+    for (const s of [-1, 1]) { wText('AMBULANCE', x - 14, y + s * 13.6, 28, 4.6, '#d42020'); wText('LV01', x + 8, y + s * 12.6, 13, 3.6, '#1d2023'); }
+  }); }
   for (const u of BP_UTES) { const d = (u.x - wCam.x) * hx + (u.y - wCam.y) * hy, lat = (u.x - wCam.x) * -hy + (u.y - wCam.y) * hx; if (d < 900 && Math.abs(lat) < d * .62 + 50) add(u.x, u.y, () => campUteModel(u.x, u.y, u.col, d > 170)); }
   // dirt windrows: low graded berms along both road edges (gaps at the junction, the bus stop and the crew bus pull-off),
   // cut into short lengths so they sort against people and vehicles
