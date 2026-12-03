@@ -140,6 +140,7 @@ cv.addEventListener('pointerdown', e => {
   if (overlayTap(p)) return;
   if (state === 'shiftend') { toUteGo(); return; }
   if (pitTap(p)) { leavePit(false); return; }
+  if (state === 'service' && inR(p, VIEW_BTN)) { svcView = svcView === '3d' ? 'side' : '3d'; return; }
   if (state === 'kitcheninside' && inR(p, [340, 558, 132, 52])) { kitchenInteract(); return; }
   if (state === 'shopinside' && inR(p, [340, 558, 132, 52])) { shopInteract(); return; }
   if (state === 'wsoffice' && inR(p, [340, 558, 132, 52])) { wsoInteract(); return; }
@@ -314,6 +315,7 @@ function onKey(code) {
   }
   if (state === 'shiftend' && (code === 'Space' || code === 'Enter')) { toUteGo(); return; }
   if (state === 'service' && svc && svc.jobs && (code === 'Escape' || code === 'Backspace')) { leavePit(false); return; }
+  if (state === 'service' && code === 'KeyV') { svcView = svcView === '3d' ? 'side' : '3d'; return; }
   if ((state === 'over' || state === 'win') && (code === 'Space' || code === 'Enter')) { reset(); state = 'menu'; }
 }
 let nameErrT = 0;   // a name is required before any storyline starts
@@ -553,7 +555,8 @@ const svcHold = () => keys.KeyE || keys.Space || [...ptrs.values()].some(q => in
 const pitTap = p => state === 'service' && svc && svc.jobs && inR(p, OUT_BTN);
 function updateService(dt) {
   msgT -= dt; svc.t += dt;
-  const ax = steerAxis(); if (ax) { svc.x = Math.max(56, Math.min(458, svc.x + ax * 90 * dt)); svc.face = Math.sign(ax); }
+  const ax = steerAxis(); if (ax) { svc.x = Math.max(56, Math.min(458, svc.x + ax * 90 * dt)); svc.face = Math.sign(ax); svc.lookAuto = true; }
+  const lk = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0); if (lk && svcView === '3d') { svc.pitch = Math.max(-.2, Math.min(1.3, (svc.pitchNow ?? .5) + lk * 1.4 * dt)); svc.lookAuto = false; }
   for (const d of svc.drips) { d.y += d.v * dt; d.v += 300 * dt; } svc.drips = svc.drips.filter(d => d.y < 330);
   if (!svc.jobs && (svc.step === 5 || svc.step === 6) && Math.random() < dt * 3) svc.drips.push({ x: 330 + Math.random() * 18, y: 306, v: 0 });   // filters weep a bit of oil
   const jobs = svc.jobs || SVC_JOBS, job = jobs[svc.step]; if (!job) return;
@@ -564,7 +567,101 @@ function updateService(dt) {
     if (svc.step >= SVC_JOBS.length) { safe(10, 'Service done by the book'); mStage = 10; state = 'workshopfoot'; workshopFoot = { x: SVC_STAIRS.x - 46, y: SVC_STAIRS.y + 6 }; footFacing = Math.PI; footCamH = footFacing; ptrs.clear(); syncBtns();
       flash(`RADIO: "Workshop, PA219. Blown an airbag on trailer 2, in the park bay on the Marble Bar Highway." Supervisor: "${playerName}, take the service ute."`); msgT = 7; } }
 }
+// ---------- the pit in 3D: stand on the pit floor and look up at the underside of the truck above ----------
+// About 10 units a metre. x across the pit (it's 1.2 m wide), y along it (0 at the back end, 124 at the front stairs), z up (0 is the
+// workshop floor, the pit floor is 1.6 m down). The truck's nose is over the front stairs; the cut-away's x maps onto y with pitY.
+let svcView = '3d';   // the view the pit opens in: '3d' (looking up) or 'side' (the cut-away)
+const pitY = xs => (xs - 40) * 124 / 420;
+function pitJobSpot(j) {   // where on the truck a job is, for the flashing ring
+  const s = j.say, y = pitY(j.x);
+  if (/oil filter/.test(s)) return [3.6, y, 5.5]; if (/fuel filter/.test(s)) return [-3.6, y, 5.5];
+  if (/brake/.test(s)) return [6.6, y, 5.3]; if (/kingpin/.test(s)) return [7.6, y, 5.3];
+  if (/diff/.test(s)) return [0, y, 4.2]; if (/uni joint|tailshaft/.test(s)) return [0, y, 6.4];
+  if (/fill the engine/.test(s)) return null; if (/sump|plug|drain|leak/.test(s)) return [0, y, 4.4];
+  return [0, y, 6.5];
+}
+function drawPit3D() {
+  const t = svc.t, jobs = svc.jobs || SVC_JOBS, job = jobs[svc.step] || null;
+  const ey = pitY(svc.x), face = svc.face || -1, f0 = 250, cy0 = H * .34;
+  // aim: along the pit the way you're facing, tilted up at the truck; it eases toward the job you're standing at
+  const C = [.6, Math.max(3, Math.min(104, ey - face * 13)), -2.5];   // a few steps back down the pit from where you're working, eyes just under floor level
+  let want = svc.pitch ?? .4; const js = job && pitJobSpot(job);
+  if (js && Math.abs(js[1] - ey) < 18 && svc.lookAuto !== false) want = Math.atan2(js[2] - C[2], Math.max(6, Math.abs(js[1] - C[1])));
+  svc.pitchNow = (svc.pitchNow ?? want) + (want - (svc.pitchNow ?? want)) * .1;
+  const p = Math.min(1.25, Math.max(-.25, svc.pitchNow)), T = [C[0] - .4, C[1] + face * Math.cos(p) * 20, C[2] + Math.sin(p) * 20];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const nrm = a => { const l = Math.hypot(...a) || 1; return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const fw = nrm(sub(T, C)), rt = nrm(cross(fw, [0, 0, 1])), up = cross(rt, fw), NEAR = .6;
+  const cam = q => { const d = sub(q, C); return [dot(d, rt), dot(d, fw), dot(d, up)]; };
+  const scr = q => [W / 2 + f0 * q[0] / q[1], cy0 - f0 * q[2] / q[1]];
+  const face3 = (pts, col) => {
+    const src = pts.map(cam), out = [];
+    for (let i = 0; i < src.length; i++) { const a = src[i], b = src[(i + 1) % src.length], ia = a[1] >= NEAR, ib = b[1] >= NEAR;
+      if (ia) out.push(a); if (ia !== ib) { const k = (NEAR - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * k, NEAR, a[2] + (b[2] - a[2]) * k]); } }
+    if (out.length < 3) return; ctx.fillStyle = col; ctx.beginPath(); out.forEach((q, i) => { const [x, y] = scr(q); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill();
+  };
+  const L = nrm([.25, .2, -1]), lit = (col, n) => shade(col, .72 + .6 * Math.max(0, dot(n, L)) + .15 * Math.max(0, n[2]));   // lit from the pit lights below
+  const Q = [], push = (pts, col, n) => { const c3 = pts.reduce((a, q) => [a[0] + q[0] / pts.length, a[1] + q[1] / pts.length, a[2] + q[2] / pts.length], [0, 0, 0]); if (n && dot(n, sub(C, c3)) <= 0) return; Q.push({ d: cam(c3)[1], pts, col: n ? lit(col, n) : col }); };
+  const bx = (x0, x1, y0, y1, z0, z1, col) => {
+    const V = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+    for (const [ix, n] of [[[0, 3, 2, 1], [0, 0, -1]], [[4, 5, 6, 7], [0, 0, 1]], [[0, 1, 5, 4], [0, -1, 0]], [[2, 3, 7, 6], [0, 1, 0]], [[0, 4, 7, 3], [-1, 0, 0]], [[1, 2, 6, 5], [1, 0, 0]]]) push(ix.map(i => V[i]), col, n);
+  };
+  const cyl = (ax, cx, cy, cz, r, len, col, n = 10, cap = col) => {   // a cylinder along x, y or z, centred on (cx, cy, cz)
+    const P3 = (a, s) => { const u = Math.cos(a) * r, v = Math.sin(a) * r; return ax === 'x' ? [cx + s, cy + u, cz + v] : ax === 'y' ? [cx + u, cy + s, cz + v] : [cx + u, cy + v, cz + s]; };
+    const N = a => { const u = Math.cos(a), v = Math.sin(a); return ax === 'x' ? [0, u, v] : ax === 'y' ? [u, 0, v] : [u, v, 0]; };
+    for (let k = 0; k < n; k++) { const a0 = k / n * 6.283, a1 = (k + 1) / n * 6.283; push([P3(a0, -len / 2), P3(a1, -len / 2), P3(a1, len / 2), P3(a0, len / 2)], col, N((a0 + a1) / 2)); }
+    for (const sd of [-1, 1]) { const ring = Array.from({ length: n }, (_, k) => P3(k / n * 6.283, sd * len / 2)); push(sd < 0 ? ring.slice().reverse() : ring, cap, ax === 'x' ? [sd, 0, 0] : ax === 'y' ? [0, sd, 0] : [0, 0, sd]); }
+  };
+  // ----- the workshop above: roof, lights, and the floor around the pit opening
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#8e989f'); g.addColorStop(.5, '#b9c1c6'); g.addColorStop(1, '#d6dbde'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const [x0, x1, y0, y1] of [[-60, -6, -40, 170], [6, 60, -40, 170], [-6, 6, -40, 0], [-6, 6, 124, 170]]) face3([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], '#9ea6ab');
+  for (const yy of [20, 60, 100, 140]) face3([[-30, yy, 70], [30, yy, 70], [30, yy + 4, 70], [-30, yy + 4, 70]], '#fffbe6');   // roof lights
+  // ----- the pit: walls with LED strips and panel joints, the floor, the front stairs
+  face3([[-6, 0, -16], [6, 0, -16], [6, 124, -16], [-6, 124, -16]], '#2b3035');
+  for (let y = 3; y < 124; y += 6) face3([[-6, y, -15.95], [6, y, -15.95], [6, y + .9, -15.95], [-6, y + .9, -15.95]], '#3a4047');
+  for (const [x, nx] of [[-6, 1], [6, -1]]) {
+    face3([[x, 0, -16], [x, 124, -16], [x, 124, 0], [x, 0, 0]], nx > 0 ? '#dfe4e7' : '#cfd5d9');
+    for (let y = 8; y < 120; y += 18) { face3([[x + nx * .05, y, -9.5], [x + nx * .05, y + 12, -9.5], [x + nx * .05, y + 12, -8.5], [x + nx * .05, y, -8.5]], '#fbfeff'); face3([[x + nx * .04, y + 15, -16], [x + nx * .04, y + 15.4, -16], [x + nx * .04, y + 15.4, 0], [x + nx * .04, y + 15, 0]], '#b9c1c6'); }
+    face3([[x + nx * .06, 0, -.6], [x + nx * .06, 124, -.6], [x + nx * .06, 124, 0], [x + nx * .06, 0, 0]], '#dfa818');   // the yellow kerb edge
+  }
+  face3([[-6, 0, -16], [6, 0, -16], [6, 0, 0], [-6, 0, 0]], '#c9cfd3'); face3([[-6, 124, -16], [6, 124, -16], [6, 124, 0], [-6, 124, 0]], '#c9cfd3');
+  for (let k = 0; k < 6; k++) bx(-6, 6, 124 - (k + 1) * 3.2, 124 - k * 3.2, -16, -16 + (6 - k) * 2.6, '#2d3338');   // stairs up at the front
+  bx(-1, 1, 40, 42, -16, -10, '#1f3f8a');   // the pit jack's column
+  // ----- the truck above (prime mover, nose over the stairs) and the first trailer behind it
+  const DK = '#3a3f44', ST = '#4a5056', AL = '#9aa1a7', PK = '#e0479a', ys = [pitY(412), pitY(186), pitY(120)];   // steer axle, the two drive axles
+  for (const sx of [-1, 1]) { bx(sx * 4.3 - .5, sx * 4.3 + .5, 10, 124, 6, 9.5, DK); }   // chassis rails
+  for (let y = 14; y < 122; y += 14) bx(-4.3, 4.3, y, y + 1.2, 7.5, 8.8, DK);               // crossmembers
+  bx(-12.5, 12.5, 121, 124, 3, 9, '#b8bec4');                                                 // bull bar
+  bx(-3.6, 3.6, 91, 113, 7, 15, '#4a5056');                                                    // engine block
+  bx(-3, 3, 94, 107, 4.6, 7, ST);                                                              // sump (oil pan)
+  bx(-.6, .6, 99.4, 100.6, 4.1, 4.6, svc.jobs || svc.step >= 3 ? '#c9a227' : '#8a6a20');       // drain plug
+  for (const y of [pitY(330), pitY(348)]) cyl('z', 3.8, y, 6.8, 1.1, 3.6, svc.jobs || svc.step > 6 ? '#2f6fb8' : '#1d2023');   // oil filters
+  cyl('z', -3.8, pitY(292), 6.8, 1.1, 3.6, svc.jobs || svc.step > 7 ? '#d6a51c' : '#8a7a3a');  // fuel filter and water bowl
+  bx(-2.6, 2.6, 62, 81, 6.2, 10.5, '#5e666c');                                                 // gearbox
+  cyl('y', 0, 52, 6.6, .55, 18, AL, 8); bx(-.9, .9, 60.5, 62, 5.8, 7.4, '#2b2f33'); bx(-.9, .9, 43, 44.5, 5.8, 7.4, '#2b2f33');   // tailshaft and uni joints
+  cyl('y', 0, (ys[1] + ys[2]) / 2, 5.6, .45, ys[1] - ys[2] - 3, AL, 8);                        // inter-axle shaft
+  cyl('y', 3.8, 82, 6, .7, 22, '#7a5a44', 8);                                                   // exhaust
+  cyl('y', -5.4, 54, 7.2, 1.2, 8, '#6d757b', 10); cyl('y', -5.4, 47, 7.2, 1.2, 5, '#6d757b', 10);   // air tanks
+  for (const sx of [-1, 1]) bx(sx * 6.4, sx * 9.6, 64, 78, 4.8, 10, '#c9ced2');                // fuel tanks either side
+  for (const y of ys.slice(1)) {   // drive axles: diff housing, axle tubes, dual wheels, airbags
+    bx(-2.2, 2.2, y - 2, y + 2, 3.2, 7.6, ST); cyl('x', 0, y, 5.3, .9, 18, '#2f3337', 10);
+    for (const sx of [-1, 1]) { cyl('x', sx * 8.2, y, 5.3, 5.3, 1.9, '#1c1d1f', 14, '#3a3c3f'); cyl('x', sx * 10.4, y, 5.3, 5.3, 1.9, '#1c1d1f', 14, '#3a3c3f'); cyl('z', sx * 4.4, y + 2.5, 8, 1.4, 2.4, '#151617', 10); bx(sx * 4.3 - .6, sx * 4.3 + .6, y - 6, y + 6, 5, 6, '#1b1d20'); }
+  }
+  { const y = ys[0]; bx(-8, 8, y - .8, y + .8, 4.4, 5.6, ST); bx(-7, 7, y - 3.2, y - 2.6, 3.8, 4.4, AL);   // steer axle, tie rod
+    for (const sx of [-1, 1]) { cyl('x', sx * 9.6, y, 5.3, 5.3, 2.4, '#1c1d1f', 14, '#3a3c3f'); bx(sx * 7.6 - .5, sx * 7.6 + .5, y - .5, y + .5, 3.6, 7, '#d9a514'); bx(sx * 4.3 - .6, sx * 4.3 + .6, y - 8, y + 8, 5.2, 6.2, '#1b1d20'); } }
+  bx(-4, 4, 6, 14, 9.5, 11.2, '#2b2f33');                                                       // fifth wheel plate
+  bx(-12, 12, -60, 9, 13, 14, '#8f1a5e'); for (const sx of [-1, 1]) bx(sx * 3.5 - .6, sx * 3.5 + .6, -60, 9, 11, 13, DK);   // the first trailer's floor and rails
+  for (const y of [-14, -22, -30]) for (const sx of [-1, 1]) cyl('x', sx * 9.4, y, 5.3, 5.3, 3.6, '#1c1d1f', 12, '#3a3c3f');   // its tri-axle group
+  Q.sort((a, b) => b.d - a.d).forEach(f => face3(f.pts, f.col));
+  // ----- the job: a pulsing ring on the part, and the beam of your torch
+  if (js) { const q = cam(js); if (q[1] > NEAR) { const [sx, sy] = scr(q), r = Math.max(10, f0 * 1.6 / q[1]) * (1 + .15 * Math.sin(t * 6)); ctx.strokeStyle = Math.sin(t * 6) > 0 ? '#ffe040' : 'rgba(255,224,64,.5)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.stroke(); } }
+  const near = job && Math.abs(svc.x - job.x) < 16;
+  if (near && svcHold() && js) { const q = cam(js); if (q[1] > NEAR) { const [sx, sy] = scr(q); const gg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 90); gg.addColorStop(0, 'rgba(255,250,210,.45)'); gg.addColorStop(1, 'rgba(255,250,210,0)'); ctx.fillStyle = gg; ctx.fillRect(sx - 90, sy - 90, 180, 180); } }
+  text(svc.fleet || 'PA236', W - 14, 84, 13, '#fff', 'right');
+}
+
 function drawService() {
+  if (svcView === '3d') { drawPit3D(); return svcHud(svc.jobs || SVC_JOBS, (svc.jobs || SVC_JOBS)[svc.step] || null); }
   const jobs = svc.jobs || SVC_JOBS, G = 330, PB = 448, P0 = 40, P1 = 476, t = svc.t, job = jobs[svc.step] || null, k = svc.jobs ? SVC_JOBS.length : svc.step;   // k drives the service's own props; an inspection shows the truck as it stands
   const poly = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); };
   const circ = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
@@ -646,6 +743,9 @@ function drawService() {
   if (k === 12) { rect(440, G - 36, 6, 36, '#5e6c77'); circ(443, G - 40, 6, '#c62828'); if (up && reach) { ctx.strokeStyle = '#1d1f22'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(443, G - 40); ctx.quadraticCurveTo(452, G - 120, 432, 196); ctx.stroke(); text(`${Math.round(svc.prog / 3 * 40)} L`, 420, 186, 12, '#1d5fb4'); } }   // oil bowser and nozzle into the engine
   // job marker
   if (job) { const jx = job.x, jy = job.x > 440 ? G - 60 : 316, on = Math.sin(t * 6) > 0; ctx.strokeStyle = on ? '#ffe040' : 'rgba(255,224,64,.4)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(jx, jy, 14, 0, 7); ctx.stroke(); }
+  svcHud(jobs, job);
+}
+function svcHud(jobs, job) {
   // ----- HUD: the job list and the hold prompt
   topBar(svc.jobs ? `PIT INSPECTION: ${svc.fleet}` : '500-HOUR SERVICE: PA236', svc.jobs ? 'Walk to each check and hold E · Esc to climb out' : 'Walk to each job and hold E');
   rect(0, 470, W, H - 470, '#142536ee');
@@ -654,6 +754,7 @@ function drawService() {
   if (job) { const near = Math.abs(svc.x - job.x) < 16; text(job.auto ? 'Draining...' : near ? `Hold E: ${job.say}` : 'Walk to the flashing ring', W / 2, 682, 14, '#fff'); bar(60, 696, W - 120, 8, svc.prog / job.t, '#7fdf7f'); }
   if (isTouch) { drawStick(); drawBtn(SVC_BTN, 'HOLD', false); }
   if (msgT > 0) msgBox(msg, 96, 14);
+  if (isTouch) drawBtn(VIEW_BTN, svcView === '3d' ? 'CUT-AWAY' : '3D', false); else text(svcView === '3d' ? 'V: cut-away view · ↑↓ look' : 'V: 3D view, look up', 12, 82, 11, '#ccc', 'left');
 }
 // the breakdown callout: the service ute out the dirt road to the Marble Bar Highway, the repair in the park bay, back for knock-off
 let brk = null;
@@ -6732,7 +6833,7 @@ const HELP = {
   load: ['The loader at the ROM', [['Drive', '↑ ↓ / W S', 'GAS / REV'], ['Steer', '← → / A D', 'Stick'], ['Scoop or dump', 'SPACE', 'SCOOP / DUMP'], ['Load the right grade', 'Check the flags', 'Check the flags'], ['Leave', 'G or Enter once 40 t is in', 'START DRIVING']]],
   tip: ['Tipping the bins', [['Open or close a lid', '1 2 3 4', 'OPEN LID'], ['Tip a bin', 'Q W E R', 'TIP BIN'], ['Change view', 'V', 'VIEW']]],
   yard: ['Workshop yard', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick'], ['Climb out', 'E when stopped', 'E'], ['Change view', 'V', 'VIEW']]],
-  pit: ['Down in the pit', [['Walk along the pit', 'A D / ← →', 'Stick'], ['Do the job', 'Hold E', 'HOLD'], ['Climb out (inspections)', 'Esc', 'CLIMB OUT']]],
+  pit: ['Down in the pit', [['Walk along the pit', 'A D / ← →', 'Stick'], ['Look up / down', '↑ ↓', 'Follows the job'], ['Do the job', 'Hold E', 'HOLD'], ['3D or cut-away view', 'V', '3D / CUT-AWAY'], ['Climb out (inspections)', 'Esc', 'CLIMB OUT']]],
   ute: ['Driving the ute', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick']]],
   water: ['The water cart', [['Drive', '↑ ↓ / W S', 'GAS / REV'], ['Steer', '← → / A D', 'Stick'], ['Spray on / off', 'SPACE', 'SPRAY'], ['Fill up', 'Stop at the standpipe', 'Stop at the standpipe']]],
   bus: ['The Hiace', [['Skip the ride', 'SPACE', 'Tap']]] };
