@@ -139,6 +139,7 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault(); const p = cpos(e);
   if (overlayTap(p)) return;
   if (state === 'shiftend') { toUteGo(); return; }
+  if (pitTap(p)) { leavePit(false); return; }
   if (state === 'kitcheninside' && inR(p, [340, 558, 132, 52])) { kitchenInteract(); return; }
   if (state === 'shopinside' && inR(p, [340, 558, 132, 52])) { shopInteract(); return; }
   if (state === 'wsoffice' && inR(p, [340, 558, 132, 52])) { wsoInteract(); return; }
@@ -288,6 +289,7 @@ function onKey(code) {
   }
     if (state==='workshopfoot' && code==='KeyE') {
       if (nearWsOffice()) { enterWsOffice(); return; }
+      { const pt = nearPitTruck(); if (pt) { startPitInspect(pt); return; } }
       { const rm = nearShRoom(); if (rm) { enterShRoom(rm); return; } }
       if (role === 'mech') { mechAct(); return; }
       if(!cribReached){flash('Head out the Bay 1 side door to the crib room first.');return;}
@@ -311,6 +313,7 @@ function onKey(code) {
     return;
   }
   if (state === 'shiftend' && (code === 'Space' || code === 'Enter')) { toUteGo(); return; }
+  if (state === 'service' && svc && svc.jobs && (code === 'Escape' || code === 'Backspace')) { leavePit(false); return; }
   if ((state === 'over' || state === 'win') && (code === 'Space' || code === 'Enter')) { reset(); state = 'menu'; }
 }
 let nameErrT = 0;   // a name is required before any storyline starts
@@ -516,23 +519,53 @@ const SVC_JOBS = [
   { x: 454, t: 3, tool: 'oil', say: 'climb out and fill the engine with 40 L of new oil', done: 'Filled to the mark on the dipstick. Service done.' }];
 let svc = null, ttDone = [0, 0, 0, 0], ttCam = -62, ttView = 'cab', mirCv = null;   // ttView: 'cab' (in PA236's cab, watching the bins in the mirror) or 'out'
 const ttActive = () => { const b = tr.findIndex(o => o.want || o.lid > .05 || o.dir || o.p > 0 || o.hold > 0); if (b >= 0) return b; const n = ttDone.findIndex(d => !d); return n >= 0 ? n : NT - 1; };
-function startService() { state = 'service'; mStage = 9; svc = { x: 446, step: 0, prog: 0, t: 0, face: -1, drips: [] }; ptrs.clear(); syncBtns(); flash('Under PA236. Walk along the pit with A/D (or the stick) and hold E at each job.'); msgT = 3.5; }
-const SVC_BTN = [340, 600, 132, 56];
+function startService() { state = 'service'; mStage = 9; svc = { x: 446, step: 0, prog: 0, t: 0, face: -1, drips: [], fleet: 'PA236', bay: 4 }; ptrs.clear(); syncBtns(); flash('Under PA236. Walk along the pit with A/D (or the stick) and hold E at each job.'); msgT = 3.5; }
+const SVC_BTN = [340, 600, 132, 56], OUT_BTN = [340, 540, 132, 40];
+// any truck parked over a pit can be inspected from below: down the stairs at the front end of its pit
+const PIT_JOBS = [
+  { x: 120, t: 1.2, tool: 'torch', say: 'check the brake linings and slack adjusters', done: 'Brake linings good, slack adjusters within spec.' },
+  { x: 168, t: 1.0, tool: 'torch', say: 'check both diff oil levels', done: 'Both diffs full to the plug.' },
+  { x: 215, t: 1.0, tool: 'hands', say: 'check the tailshaft uni joints for play', done: 'No play in the uni joints.' },
+  { x: 339, t: 1.0, tool: 'torch', say: 'look for oil, fuel and coolant leaks', done: 'Dry underneath. No leaks.' },
+  { x: 412, t: 1.2, tool: 'grease', say: 'grease the steering kingpins', done: 'Kingpins greased until fresh grease showed.' }];
+const PIT_DEFECTS = ['Found a weeping wheel seal on the drive axle: written up in Dynaway.', 'Found a cracked mudflap bracket: written up in Dynaway.',
+  'Found a chafed air line near the diff: written up in Dynaway.', 'Found a loose exhaust clamp: written up in Dynaway.', 'Found a torn boot on a steering tie rod end: written up in Dynaway.'];
+const pitStairs = bay => ({ x: sbx(bay), y: SH_D - 54 });
+function pitTrucks() {   // [{ bay, fleet }] for every truck sitting over a pit right now
+  if (!shopL) return [];
+  const L = shopL.pms.filter(pm => PIT_BAYS.includes(pm.bay)).map(pm => ({ bay: pm.bay, fleet: pm.fleet }));
+  if (role !== 'mech' && PIT_BAYS.includes(shopL.bay)) L.push({ bay: shopL.bay, fleet: 'PA233' });
+  return L;
+}
+const nearPitTruck = () => state === 'workshopfoot' ? pitTrucks().find(t => Math.hypot(workshopFoot.x - pitStairs(t.bay).x, workshopFoot.y - pitStairs(t.bay).y) < 26 && !(role === 'mech' && mStage === 8 && t.bay === 4)) : null;
+function startPitInspect(t) {
+  state = 'service';
+  svc = { x: 446, step: 0, prog: 0, t: 0, face: -1, drips: [], jobs: PIT_JOBS, fleet: t.fleet, bay: t.bay, defect: Math.floor(Math.random() * PIT_JOBS.length), say: PIT_DEFECTS[Math.floor(Math.random() * PIT_DEFECTS.length)] };
+  ptrs.clear(); syncBtns(); flash(`Under ${t.fleet}. A quick inspection from the pit: walk to each check and hold E.`); msgT = 3.5;
+}
+function leavePit(done) {
+  const st = pitStairs(svc.bay);
+  if (done && !shift.pits?.[svc.fleet]) { (shift.pits ||= {})[svc.fleet] = 1; safe(5, `Pit inspection on ${svc.fleet}`); }
+  state = 'workshopfoot'; workshopFoot = { x: st.x - 46, y: st.y + 6 }; footFacing = Math.PI; footCamH = footFacing; ptrs.clear(); syncBtns();
+  flash(done ? `Inspection on ${svc.fleet} done and signed off.` : `Back up out of the pit under ${svc.fleet}.`); msgT = 3; svc = null;
+}
 const svcHold = () => keys.KeyE || keys.Space || [...ptrs.values()].some(q => inR(q, SVC_BTN));
+const pitTap = p => state === 'service' && svc && svc.jobs && inR(p, OUT_BTN);
 function updateService(dt) {
   msgT -= dt; svc.t += dt;
   const ax = steerAxis(); if (ax) { svc.x = Math.max(56, Math.min(458, svc.x + ax * 90 * dt)); svc.face = Math.sign(ax); }
   for (const d of svc.drips) { d.y += d.v * dt; d.v += 300 * dt; } svc.drips = svc.drips.filter(d => d.y < 330);
-  if ((svc.step === 5 || svc.step === 6) && Math.random() < dt * 3) svc.drips.push({ x: 330 + Math.random() * 18, y: 306, v: 0 });   // filters weep a bit of oil
-  const job = SVC_JOBS[svc.step]; if (!job) return;
+  if (!svc.jobs && (svc.step === 5 || svc.step === 6) && Math.random() < dt * 3) svc.drips.push({ x: 330 + Math.random() * 18, y: 306, v: 0 });   // filters weep a bit of oil
+  const jobs = svc.jobs || SVC_JOBS, job = jobs[svc.step]; if (!job) return;
   const near = Math.abs(svc.x - job.x) < 16;
   if (job.auto) svc.prog += dt; else if (near && svcHold()) svc.prog += dt; else svc.prog = Math.max(0, svc.prog - dt * 2);
-  if (svc.prog >= job.t) { svc.prog = 0; svc.step++; flash(job.done); msgT = 2.5;
+  if (svc.prog >= job.t) { svc.prog = 0; svc.step++; flash(svc.jobs && svc.step - 1 === svc.defect ? svc.say : job.done); msgT = 2.5;
+    if (svc.jobs && svc.step >= svc.jobs.length) { leavePit(true); return; }
     if (svc.step >= SVC_JOBS.length) { safe(10, 'Service done by the book'); mStage = 10; state = 'workshopfoot'; workshopFoot = { x: SVC_STAIRS.x - 46, y: SVC_STAIRS.y + 6 }; footFacing = Math.PI; footCamH = footFacing; ptrs.clear(); syncBtns();
       flash(`RADIO: "Workshop, PA219. Blown an airbag on trailer 2, in the park bay on the Marble Bar Highway." Supervisor: "${playerName}, take the service ute."`); msgT = 7; } }
 }
 function drawService() {
-  const G = 330, PB = 448, P0 = 40, P1 = 476, t = svc.t, job = SVC_JOBS[svc.step] || null, k = svc.step;
+  const jobs = svc.jobs || SVC_JOBS, G = 330, PB = 448, P0 = 40, P1 = 476, t = svc.t, job = jobs[svc.step] || null, k = svc.jobs ? SVC_JOBS.length : svc.step;   // k drives the service's own props; an inspection shows the truck as it stands
   const poly = (pts, c) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); };
   const circ = (x, y, r, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
   // ----- the workshop behind: cladding, a portal column, crane beam, lights, tool board, whiteboard, bulk oil
@@ -542,7 +575,7 @@ function drawService() {
   for (const x of [70, 250, 420]) { rect(x - 18, 64, 36, 5, '#fffbe6'); ctx.fillStyle = 'rgba(255,250,220,.10)'; ctx.beginPath(); ctx.moveTo(x - 18, 69); ctx.lineTo(x + 18, 69); ctx.lineTo(x + 60, G); ctx.lineTo(x - 60, G); ctx.fill(); }
   rect(452, 64, 14, G - 64, '#a3abb1'); rect(455, 64, 3, G - 64, '#bcc3c8');                                    // portal column
   rect(14, 110, 120, 84, '#3a4a55'); for (const [x, y, w2, h2] of [[22, 120, 6, 40], [34, 118, 8, 30], [50, 122, 30, 6], [50, 134, 26, 6], [88, 120, 10, 44], [104, 126, 22, 22], [22, 168, 40, 6], [70, 170, 16, 16]]) { rect(x, y, w2, h2, '#e8eef2'); rect(x + 1, y + 1, w2 - 2, h2 - 2, ['#c62828', '#9aa3aa', '#1d5fb4', '#e8c21c'][(x + y) % 4]); }   // shadow board of tools
-  rect(150, 104, 96, 74, '#f8f9f9'); rect(150, 104, 96, 12, '#1d5fb4'); ctx.font = 'bold 8px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('PA236  500 HR SERVICE', 198, 113);
+  rect(150, 104, 96, 74, '#f8f9f9'); rect(150, 104, 96, 12, '#1d5fb4'); ctx.font = 'bold 8px system-ui'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(svc.jobs ? `${svc.fleet}  PIT INSPECTION` : 'PA236  500 HR SERVICE', 198, 113);
   for (let i = 0; i < 6; i++) { rect(156, 122 + i * 9, 6, 6, i < Math.floor(k / 2) ? '#2f7a46' : '#c9ced2'); rect(166, 124 + i * 9, 60 - (i * 7) % 24, 2, '#7a8892'); }
   for (const [x, c] of [[262, '#d8d000'], [286, '#d8d000'], [310, '#2f7a46']]) { rect(x, 268, 22, 34, c); rect(x, 274, 22, 2, shade(c, .8)); rect(x, 290, 22, 2, shade(c, .8)); rect(x + 4, 264, 5, 4, '#555'); }   // 205 L drums of oil and coolant
   rect(258, 302, 78, 6, '#1d4f8c');                                                                                 // spill pallet
@@ -572,7 +605,7 @@ function drawService() {
   rect(332, 230, 22, 4, '#cfd5da'); rect(330, 244, 26, 4, '#cfd5da'); rect(334, 256, 20, 4, '#cfd5da');            // cab steps
   rect(372, 150, 4, 60, '#2b2f33'); rect(376, 164, 10, 22, '#1d1f22');                                              // mirror arm and mirror
   rect(302, 60, 7, 120, '#e1e6ea'); rect(300, 120, 11, 38, '#b8bfc4'); rect(302, 60, 7, 4, '#888');                 // chrome exhaust stack and heat shield
-  ctx.font = 'bold 12px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText('PA236', 346, 222);
+  ctx.font = 'bold 12px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText(svc.fleet, 346, 222);
   ctx.save(); ctx.translate(374, 214); ctx.rotate(-1.05); rect(0, -9, 100, 18, '#f062a4'); rect(84, -9, 16, 18, '#d94a8c'); rect(10, -2, 70, 3, '#ffffff'); ctx.restore();   // bonnet tilted up
   rect(374, 208, 90, 58, '#3a3f44'); rect(382, 194, 64, 16, '#5e6468'); rect(386, 190, 56, 4, '#6f777d');           // engine block, rocker cover
   circ(400, 222, 10, '#8a9196'); circ(400, 222, 4, '#5e6468'); rect(420, 196, 18, 22, '#2b2f33');                  // turbo, air cleaner
@@ -614,9 +647,10 @@ function drawService() {
   // job marker
   if (job) { const jx = job.x, jy = job.x > 440 ? G - 60 : 316, on = Math.sin(t * 6) > 0; ctx.strokeStyle = on ? '#ffe040' : 'rgba(255,224,64,.4)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(jx, jy, 14, 0, 7); ctx.stroke(); }
   // ----- HUD: the job list and the hold prompt
-  topBar('500-HOUR SERVICE: PA236', 'Walk to each job and hold E');
+  topBar(svc.jobs ? `PIT INSPECTION: ${svc.fleet}` : '500-HOUR SERVICE: PA236', svc.jobs ? 'Walk to each check and hold E · Esc to climb out' : 'Walk to each job and hold E');
   rect(0, 470, W, H - 470, '#142536ee');
-  SVC_JOBS.forEach((j, i) => text((i < k ? '✓ ' : i === k ? '› ' : '  ') + j.say, 20, 486 + i * 14.4, 11, i < k ? '#7fdf7f' : i === k ? '#ffea69' : '#9fb0bf', 'left'));
+  const sk = svc.step; jobs.forEach((j, i) => text((i < sk ? '✓ ' : i === sk ? '› ' : '  ') + j.say, 20, 486 + i * (svc.jobs ? 18 : 14.4), svc.jobs ? 13 : 11, i < sk ? '#7fdf7f' : i === sk ? '#ffea69' : '#9fb0bf', 'left'));
+  if (svc.jobs) { drawBtn(OUT_BTN, 'CLIMB OUT', false); }
   if (job) { const near = Math.abs(svc.x - job.x) < 16; text(job.auto ? 'Draining...' : near ? `Hold E: ${job.say}` : 'Walk to the flashing ring', W / 2, 682, 14, '#fff'); bar(60, 696, W - 120, 8, svc.prog / job.t, '#7fdf7f'); }
   if (isTouch) { drawStick(); drawBtn(SVC_BTN, 'HOLD', false); }
   if (msgT > 0) msgBox(msg, 96, 14);
@@ -1996,7 +2030,7 @@ function drawWorkshopFoot() {
   if (role === 'mech') text(mechObjective(), W / 2, 102, 15, '#ffe568'); else text(cribReached ? (atCab ? 'PRESS E TO CLIMB INTO YOUR CAB' : 'WALK BACK TO YOUR CAB DOOR (PA233, BAY ' + (L.bay + 1) + ')') : 'OBJECTIVE: WALK TO THE CRIB ROOM', W / 2, 102, 15, cribReached ? '#83f5a3' : '#ffe568');
   if (msgT > 0) msgBox(msg, 133, 13);
   const rm = nearShRoom(), atOff = nearWsOffice() || !!rm; if (atOff) text('PRESS E TO GO INTO THE ' + (rm ? SHR[rm].title : 'WORKSHOP OFFICE'), W / 2, 160, 14, '#83f5a3');
-  const mp = role === 'mech' ? mechPrompt() : '', atPre = !!mp; if (atPre && !atOff) text(mp, W / 2, 160, 14, '#83f5a3');
+  const pt = nearPitTruck(), mp = (role === 'mech' ? mechPrompt() : '') || (pt ? `PRESS E: DOWN THE PIT UNDER ${pt.fleet}` : ''), atPre = !!mp; if (atPre && !atOff) text(mp, W / 2, 160, 14, '#83f5a3');
   if (isTouch) { drawStick(); drawBtns(DB); if (atCab || atOff || atPre) drawBtn([340, 570, 132, 52], atOff ? 'GO IN' : atPre ? 'GO' : 'ENTER CAB', false); }
 }
 function updateWorkshop(dt) {
@@ -6698,7 +6732,7 @@ const HELP = {
   load: ['The loader at the ROM', [['Drive', '↑ ↓ / W S', 'GAS / REV'], ['Steer', '← → / A D', 'Stick'], ['Scoop or dump', 'SPACE', 'SCOOP / DUMP'], ['Load the right grade', 'Check the flags', 'Check the flags'], ['Leave', 'G or Enter once 40 t is in', 'START DRIVING']]],
   tip: ['Tipping the bins', [['Open or close a lid', '1 2 3 4', 'OPEN LID'], ['Tip a bin', 'Q W E R', 'TIP BIN'], ['Change view', 'V', 'VIEW']]],
   yard: ['Workshop yard', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick'], ['Climb out', 'E when stopped', 'E'], ['Change view', 'V', 'VIEW']]],
-  pit: ['Down in the pit', [['Walk along the pit', 'A D / ← →', 'Stick'], ['Do the job', 'Hold E', 'HOLD']]],
+  pit: ['Down in the pit', [['Walk along the pit', 'A D / ← →', 'Stick'], ['Do the job', 'Hold E', 'HOLD'], ['Climb out (inspections)', 'Esc', 'CLIMB OUT']]],
   ute: ['Driving the ute', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick']]],
   water: ['The water cart', [['Drive', '↑ ↓ / W S', 'GAS / REV'], ['Steer', '← → / A D', 'Stick'], ['Spray on / off', 'SPACE', 'SPRAY'], ['Fill up', 'Stop at the standpipe', 'Stop at the standpipe']]],
   bus: ['The Hiace', [['Skip the ride', 'SPACE', 'Tap']]] };
