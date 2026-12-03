@@ -911,7 +911,7 @@ const lidBtn = i => [W - 118 - i * 118, H - 168, 112, 30, tr[i].want ? 'CLOSE LI
 const tipBtn = i => [W - 118 - i * 118, H - 132, 112, 30, 'TIP BIN'];
 function toggleLid(i) { const t = tr[i]; if (t.dir || t.p > 0 || t.hold > 0) { if (state === 'tiptug') flash(`Wait for trailer ${i + 1}'s bin to come back down`); return; }
   if (state === 'tiptug' && !t.want) { const j = tr.findIndex((o, k) => k !== i && (o.want || o.lid > .05 || o.dir || o.p > 0 || o.hold > 0)); if (j >= 0) { flash(`One at a time: close trailer ${j + 1}'s lid first`); return; } }
-  t.want = 1 - t.want; }
+  t.want = 1 - t.want; SFX.clank(); }
 function tipTrailer(i) {
   const t = tr[i]; if (t.dir || t.p > 0 || t.hold > 0) return;
   if (t.lid < .95) flash(`Open trailer ${i + 1}'s lid first`);
@@ -947,7 +947,7 @@ const trainClear = () => trainHead() - TRAIN_L > ROAD_R + 40;
 const trainBlocks = () => train.ph === 1 && !trainClear();
 function updateTrain(dt, parts) {
   const ahead = crossAt() - scroll;
-  if (train.ph === 0 && ahead < CROSS_R * 2 && ahead > 0) { train.ph = 1; train.t = 0; flash('Train coming! Stop at the crossing'); }
+  if (train.ph === 0 && ahead < CROSS_R * 2 && ahead > 0) { train.ph = 1; train.t = 0; flash('Train coming! Stop at the crossing'); SFX.horn(); }
   if (train.ph === 1) {
     train.t += dt;
     if (trainBlocks() && speed < 4 && crossY() < qy && crossY() > qy - 450) train.stopped = true;   // pulled up short of the gates
@@ -6624,6 +6624,7 @@ function openCard(i) {
   menuPage = MENU_CARDS[i].id; nameEdit = false; nameIn.blur();
 }
 function menuTap(p) {
+  SFX.click();
   if (inR(p, MUTE_R) && menuPage === 'home') { sndInit(); setMute(SND.on); return; }
   if (menuPage === 'home') {
     if ((!playerName || nameEdit) && inR(p, nameR())) return;   // the name box itself
@@ -6641,6 +6642,7 @@ function menuTap(p) {
   if ((menuPage === 'driver' || menuPage === 'mech' || menuPage === 'water') && inR(p, GO_R)) menuStart();
 }
 function menuKey(code) {
+  if (['Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'KeyW', 'KeyS'].includes(code)) SFX.click();
   if (code === 'KeyM') { setMute(SND.on); return; }
   if (menuPage === 'home') {
     if (code === 'ArrowDown' || code === 'KeyS') menuSel = (menuSel + 1) % 3;
@@ -6769,7 +6771,17 @@ const SFX = {
   thud: () => { sTone(55, .3, .4, 'sine', -20); sNoise(.25, 400, .3, 'lowpass', 1, .005); },
   ding: () => { sTone(880, .12, .08, 'sine'); sTone(1320, .18, .07, 'sine', 0, .1); },
   buzz: () => sTone(140, .25, .08, 'sawtooth'),
-  click: () => sTone(600, .04, .05, 'square') };
+  click: () => sTone(600, .04, .05, 'square'),
+  step: () => { sNoise(.07, 260 + Math.random() * 120, .14, 'lowpass', 1, .004); sNoise(.04, 1800, .02, 'bandpass', 2, .002); },
+  ratchet: () => { for (let k = 0; k < 6; k++) sNoise(.02, 3400, .09, 'highpass', 1, .001, k * .028); },
+  grease: () => { sNoise(.16, 700, .14, 'bandpass', 3, .01); sTone(240, .14, .05, 'sine', -110, .02); },
+  glug: () => { sTone(150 + Math.random() * 40, .11, .12, 'sine', -60); sTone(110, .09, .08, 'sine', -40, .12); },
+  clank: () => { sTone(430, .3, .09, 'triangle', -60); sTone(1120, .12, .04, 'square'); sNoise(.12, 2600, .08, 'bandpass', 4, .002); },
+  torch: () => sNoise(.03, 4000, .07, 'highpass', 1, .001),
+  horn: () => { sTone(311, 1.3, .07, 'sawtooth'); sTone(370, 1.3, .06, 'sawtooth'); sTone(311, .9, .07, 'sawtooth', 0, 1.5); sTone(370, .9, .06, 'sawtooth', 0, 1.5); },
+  spray: () => sNoise(.32, 3800, .045, 'highpass', .7, .05),
+  bird: () => { if (Math.random() < .5) { for (let k = 0; k < 2; k++) sTone(1700 + Math.random() * 300, .14, .025, 'sawtooth', -700, k * .22); }   // galahs
+    else sTone(430, .42, .03, 'sawtooth', -110); } };   // a crow
 // every frame: the engine note for whatever you're driving, and the looping cues (crossing bells, reversing beeper, rattle guns)
 function sndUpdate(dt) {
   if (!SND.ac) return;
@@ -6781,6 +6793,7 @@ function sndUpdate(dt) {
   else if (state === 'water') { v = .08; f = 40 + Math.abs(cart.v) * .35; }
   else if (state === 'workshop') { v = .08; f = 38 + (wk ? Math.abs(wk.v) : 0) * .5; }
   else if (state === 'skyway' || state === 'tiptug') { v = .04; f = 36; }
+  else if (state === 'busride') { v = .05; f = 62 + (bus ? Math.min(40, (bus.v || 0) * .3) : 0); }
   if (helpCard || clip) v *= .3;
   SND.engG.gain.setTargetAtTime(SND.on ? v : 0, now, .12); SND.eng.forEach((o, k) => o.frequency.setTargetAtTime(f * (k ? 1.012 : 1), now, .15));
   SND.engF.frequency.setTargetAtTime(220 + f * 4, now, .2);
@@ -6794,6 +6807,18 @@ function sndUpdate(dt) {
   }
   if ((state === 'load' && thr < 0) || (state === 'water' && cart.v < -2) || (state === 'workshop' && wk && wk.v < -2) || (state === 'ute' && uv < -2)) { if (tick('rev', .55)) SFX.beep(); }
   if (state === 'workshopfoot' && workshopFoot.x > 0 && tick('rattle', 3 + Math.random() * 5)) SFX.rattle(.05 + Math.random() * .07);
+  // footsteps wherever you're on foot
+  const onFoot = ['walk', 'workshopfoot', 'officeinside', 'kitcheninside', 'shopinside', 'wsoffice', 'shroom', 'parkhandover'].includes(state);
+  if (onFoot && thr && !helpCard && !clip && tick('step', .36)) SFX.step();
+  // in the pit: the tool for the job you're holding E on
+  if (state === 'service' && svc && !helpCard && !clip) { const j = (svc.jobs || SVC_JOBS)[svc.step];
+    if (j && (j.auto || (Math.abs(svc.x - j.x) < 16 && svcHold()))) {
+      const tl = j.auto ? 'oil' : j.tool, ev = { spanner: .5, wrench: .5, grease: .45, oil: .32, hands: .7, torch: 2, tray: 9 }[tl] || .6;
+      if (tick('tool', ev)) ({ spanner: SFX.ratchet, wrench: SFX.ratchet, grease: SFX.grease, oil: SFX.glug, hands: SFX.click, torch: SFX.torch, tray: SFX.clank }[tl] || SFX.click)();
+    } else T.tool = 0; }
+  if (state === 'water' && cart.spray && cart.tank > 0 && tick('spray', .26)) SFX.spray();
+  if (state === 'water' && Math.hypot(cart.x - STANDPIPE.x, cart.y - STANDPIPE.y) < 70 && Math.abs(cart.v) < 8 && cart.tank < 1 && tick('fill', .3)) SFX.glug();
+  if (['walk', 'drive', 'ute', 'load', 'water', 'parkhandover'].includes(state) && tick('bird', 7 + Math.random() * 9)) SFX.bird();   // galahs and crows overhead
 }
 
 // ---------- the shift: safety points, chapters, the clipboard, help cards, summaries ----------
@@ -6851,6 +6876,7 @@ function sceneChanged() {   // first time in each kind of scene: a short control
 function closeHelp() { if (helpCard) { helpSeen[helpCard.k] = 1; try { localStorage.oreSeen = JSON.stringify(helpSeen); } catch (e) {} helpCard = null; } }
 const playing = () => !['menu', 'over', 'win', 'shiftend', 'waterend', 'mechend', 'walkend', 'uteend'].includes(state);
 function overlayTap(p) {   // returns true when a tap was used by the help card or the clipboard
+  if (helpCard || clip) SFX.click();
   if (helpCard) { closeHelp(); return true; }
   if (clip) { if (inR(p, [W - 150, 150, 120, 36])) { setMute(SND.on); return true; } clip = false; return true; }
   if (playing() && inR(p, CLIP_BTN)) { clip = true; return true; }
