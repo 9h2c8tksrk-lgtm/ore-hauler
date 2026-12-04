@@ -1061,7 +1061,10 @@ function updateLoad(dt) {
 // ---------- the ROM: haul trucks tipping off the bench, oversize and the rock breaker, dust and the water cart, the ROM sup and a stray LV ----------
 // The haul road runs along a bench BENCH_Z above the pad, its tip edge along x = 0 behind the fingers. Trucks back up to the bund and tip
 // down onto whichever finger is running low. Dust lives on a coarse grid over the yard: loaders and tipping kick it up, water lays it.
-const BENCH_Z = 150, RB = { x: 175, y: 1010 }, DG = 40, DG_W = Math.ceil(YARD.w / DG), DG_H = Math.ceil(YARD.h / DG);
+const BENCH_Z = 150, RB = { x: 175, y: 1010 }, DG = 40;
+// the dust grid covers the loaders' yard, or in the water cart game the cart's bigger patch (see WATER_YARD) too
+const DUST_EXT = { w: YARD.w + 340, h: YARD.h + 320 };
+let DG_W = Math.ceil(YARD.w / DG), DG_H = Math.ceil(YARD.h / DG);
 const CART_LOOP = [[470, 1230], [470, 200], [70, 200], [470, 200], [470, 920], [70, 920], [470, 920], [470, 1230]];   // the water cart's passes: up the loading lane, along the top and the bottom of the fingers
 const STANDPIPE = { x: 880, y: 1060 };
 let rom = null, carryBig = false, carryGrade = -1, cart = null, ai2 = null, wGame = null;
@@ -1087,6 +1090,7 @@ const romHaze = me => Math.min(.5, rom.dust[dIdx(me.x, me.y)] * .45 + dustAvg() 
 function sup(txt, who = 'ROM SUP') { if (rom) rom.radio.push({ who, txt }); }
 const said = k => rom.said[k] ? true : (rom.said[k] = true, false);
 function romReset(mode = 'load') {
+  DG_W = Math.ceil((mode === 'water' ? DUST_EXT.w : YARD.w) / DG); DG_H = Math.ceil((mode === 'water' ? DUST_EXT.h : YARD.h) / DG);
   rom = { mode, grade: Math.random() < .6 ? 0 : 1, wrong: 0, big: Array(SEG_N).fill(false), haul: [], tipR: [], dust: new Float32Array(DG_W * DG_H), wet: new Float32Array(DG_W * DG_H),
     cart: null, cartCd: 20, lv: null, lvAt: 22 + Math.random() * 20, radio: [], cur: null, t: 0, rbT: 0, said: {}, truckCd: 9, ambient: 30, fullT: 0 };
   rom.big[FINGERS[rom.grade].k0 + 1 + Math.floor(Math.random() * 2)] = true;   // an oversize sitting on the finger you're loading from
@@ -1211,7 +1215,7 @@ function romTrailerLoaded() {   // after a good bucket goes in: grade check
 // ---------- water cart mini game ----------
 const W_TIME = 120;
 // the water cart gets more room than the loaders: open ground east of the road train and south of the pad, and it can drive round behind the trailers
-const WATER_YARD = { x0: 25, x1: YARD.w + 300, y0: 30, y1: YARD.h + 260 };
+const WATER_YARD = { x0: 25, x1: DUST_EXT.w - 40, y0: 30, y1: DUST_EXT.h - 60 };
 function pushOutTrailersCart(o) {   // like pushOutTrailers, but out whichever side is nearer, so the cart can work both sides of the road train
   const lim = TR_W / 2 + 36; let hit = -1;
   for (let i = 0; i < NT; i++) {
