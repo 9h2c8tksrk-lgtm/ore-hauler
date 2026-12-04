@@ -47,7 +47,7 @@
   <footer>
     <div id="info"></div>
     <button id="reset" title="Put the selected building back where it is in the live game (R)">Reset selected</button>
-    <button id="revert" title="Throw away all edits and start again from the live layout">Revert to live</button>
+    <button id="revert" title="Throw away all edits and start again from the live layout (tap twice)">Revert to live</button>
     <button id="orig" title="Put every building back where it was originally">Original layout</button>
     <button id="load">Paste layout…</button>
     <button id="export" class="primary">Export layout</button>
@@ -173,8 +173,18 @@ function closeModal() { $('modal').classList.remove('on'); }
 $('mcancel').onclick = closeModal;
 $('mok').onclick = () => { if (modalOk) modalOk(); };
 $('undo').onclick = doUndo; $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit; $('reset').onclick = resetSel;
-$('revert').onclick = () => { if (confirm('Throw away all your edits and go back to the live layout?')) { remember(); lay = clone(LIVE); save(); } };
-$('orig').onclick = () => { if (confirm('Put every building back where it was originally?')) { remember(); lay = {}; save(); } };
+// two-tap confirm (pop-up dialogs are blocked where the editor is hosted)
+const armed = {};
+function twoTap(id, label, run) {
+  const b = $(id);
+  b.onclick = () => {
+    if (armed[id]) { clearTimeout(armed[id]); armed[id] = 0; b.textContent = label; run(); return; }
+    b.textContent = 'Tap again to confirm';
+    armed[id] = setTimeout(() => { armed[id] = 0; b.textContent = label; }, 3000);
+  };
+}
+twoTap('revert', 'Revert to live', () => { remember(); lay = clone(LIVE); save(); });
+twoTap('orig', 'Original layout', () => { remember(); lay = {}; save(); });
 $('export').onclick = () => {
   const json = JSON.stringify(clean(lay)), n = D.groups.filter(clashes).length;
   openModal('Export layout', (n ? `Heads up: ${n} buildings overlap. ` : '') + 'Copy this and hand it over to go live (or run: node tools/set-camp-layout.js layout.json, commit index.html, merge to main).', json, 'Copy',
