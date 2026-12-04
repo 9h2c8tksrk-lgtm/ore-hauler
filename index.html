@@ -3566,8 +3566,9 @@ const MESS = { x0: 755, x1: 875, y0: 1100, y1: 1290 }, MESS_SMALL = [[782, 1142]
 const MESS_POSTS = [[757, 1102], [873, 1102], [757, 1196], [873, 1196], [757, 1288], [873, 1288]];
 const MY_BAY = { x: 935, y: 956 };   // your ute: first row of the big car park, nearest the kitchen
 const CAR_SPOTS = [{ x: MY_BAY.x - 32, y: MY_BAY.y - 13, w: 64, h: 26, mine: true }];
-const KITCHEN_DOOR = { x: 785, y: 980 };   // double doors into the dining room, on the kitchen's west face
-const nearKitchen = () => { const K = campL(KITCHEN_DOOR); return Math.hypot(wp.x - (K.x - 18), wp.y - K.y) < 34; };
+const KITCHEN_DOOR = { x: 785, y: 980 };
+const KITCHEN_OUT = (k, gid = 'kitchen') => campL({ x: KITCHEN_DOOR.x - k, y: KITCHEN_DOOR.y, nx: -1, ny: 0 }, gid);   // a spot k out from the dining room doors, where it is now   // double doors into the dining room, on the kitchen's west face
+const nearKitchen = () => { const K = KITCHEN_OUT(18); return Math.hypot(wp.x - K.x, wp.y - K.y) < 34; };
 const OFFICE_DOOR = { x: 670, y: 995, nx: 0, ny: 1, hw: 12 }, SHOP_DOOR = { x: 690, y: 1090, nx: 0, ny: -1, hw: 12 }, YOUR_UTE = { x: MY_BAY.x, y: MY_BAY.y, nx: 0, ny: 0 };
 // cheap foliage for the bush: one shaded ellipse on screen instead of a faceted 3D oval
 function bushBlob(x, y, z, rx, ry, rz, col) {
@@ -3676,7 +3677,8 @@ CAMP_SOLID.push(...HUB_FLAGS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 }
 // Every group keeps its original footprint; CAMP_LAYOUT holds an offset per group. It is made with the camp editor
 // (tools/camp-editor.html, not deployed) and pasted in here; an empty object is the original layout.
 // The 3D camp draws a group's pieces at their original coordinates with the camera shifted the other way, so every building,
-// door, table and sign moves together; doors, solids and spawn points used by the game logic are shifted with campL().
+// door, table and sign moves together; doors, solids and spawn points used by the game logic are moved with campL().
+// An entry is [dx, dy] or [dx, dy, turn in degrees, x stretch, y stretch]: turned and stretched about the group's own centre.
 const CAMP_GROUPS = [];
 { const G = (id, name, x, y, w, h, m, col, kind) => CAMP_GROUPS.push({ id, name, x, y, w, h, m, col, kind });
   const B = CAMP_BIG;
@@ -3693,23 +3695,42 @@ const CAMP_GROUPS = [];
 }
 const CAMP_LAYOUT = {};   // CAMP_LAYOUT_JSON (the camp editor's "copy layout" output goes here)
 const campLay = CAMP_LAYOUT;
-const campGOff = id => (id && campLay[id]) || [0, 0];
+const CAMP_GROUP_BY_ID = Object.fromEntries(CAMP_GROUPS.map(g => [g.id, g])), CAMP_XF = {};
+function campXf(id) {   // the group's local -> world transform, or null when it hasn't been touched
+  if (!id || !campLay[id] || !CAMP_GROUP_BY_ID[id]) return null;
+  if (CAMP_XF[id] !== undefined) return CAMP_XF[id];
+  const g = CAMP_GROUP_BY_ID[id], [dx = 0, dy = 0, r = 0, sx = 1, sy = 1] = campLay[id];
+  if (!dx && !dy && !r && sx === 1 && sy === 1) return CAMP_XF[id] = null;
+  const cx = g.x + g.w / 2, cy = g.y + g.h / 2, a = r * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+  return CAMP_XF[id] = { a, c, s: sn, sx, sy,
+    fwd: (x, y) => { const u = (x - cx) * sx, v = (y - cy) * sy; return [cx + dx + u * c - v * sn, cy + dy + u * sn + v * c]; },
+    inv: (x, y) => { const u = x - cx - dx, v = y - cy - dy; return [cx + (u * c + v * sn) / sx, cy + (-u * sn + v * c) / sy]; } };
+}
 const campGroupAt = (x, y) => CAMP_GROUPS.find(g => x >= g.x - g.m && x <= g.x + g.w + g.m && y >= g.y - g.m && y <= g.y + g.h + g.m);
 const campGid = (x, y) => { const g = campGroupAt(x, y); return g ? g.id : 'none'; };
-const campOffAt = (x, y) => campGOff(campGid(x, y));
-const campL = d => { const [ox, oy] = campOffAt(d.x, d.y); return ox || oy ? { ...d, x: d.x + ox, y: d.y + oy } : d; };   // where a door or spot really is now
+// where a door, spot or rectangle (found by its own position, or in group gid) really is now; door normals turn with it
+function campL(d, gid) {
+  const xf = campXf(gid || campGid(d.x, d.y)); if (!xf) return d;
+  const o = { ...d };
+  if (d.w !== undefined) {   // a rectangle: keep it axis-aligned round its moved centre
+    const [cx, cy] = xf.fwd(d.x + d.w / 2, d.y + d.h / 2), sw = Math.abs(xf.s) > .7, w = sw ? d.h * xf.sy : d.w * xf.sx, h = sw ? d.w * xf.sx : d.h * xf.sy;
+    Object.assign(o, { x: cx - w / 2, y: cy - h / 2, w, h });
+  } else [o.x, o.y] = xf.fwd(d.x, d.y);
+  if (d.nx !== undefined) { o.nx = d.nx * xf.c - d.ny * xf.s; o.ny = d.nx * xf.s + d.ny * xf.c; }
+  return o;
+}
 let CAMP_SOLID_L = [], campRoutesStale = true;
 function campApplyLayout() {   // shift the solids to where their groups now stand (walkers plan their routes round them)
-  CAMP_SOLID_L = CAMP_SOLID.map(b => { const [ox, oy] = campOffAt(b.x + b.w / 2, b.y + b.h / 2); return ox || oy ? { ...b, x: b.x + ox, y: b.y + oy } : b; });
+  CAMP_SOLID_L = CAMP_SOLID.map(b => ({ b, xf: campXf(campGid(b.x + b.w / 2, b.y + b.h / 2)) }));
   campRoutesStale = true;
 }
 campApplyLayout();
-const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID_L.some(b => x > b.x - 6 && x < b.x + b.w + 6 && y > b.y - 6 && y < b.y + b.h + 6);
+const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID_L.some(({ b, xf }) => { let px = x, py = y, mx = 6, my = 6; if (xf) { [px, py] = xf.inv(x, y); mx = 6 / xf.sx; my = 6 / xf.sy; } return px > b.x - mx && px < b.x + b.w + mx && py > b.y - my && py < b.y + b.h + my; });
 const atDoor = (d, p) => { const dx = p.x - d.x, dy = p.y - d.y, n = dx * d.nx + dy * d.ny, l = Math.abs(dx * d.ny - dy * d.nx); return n > 0 && n < 16 && l < d.hw; };
 let wp = { x: 0, y: 0, dir: 0, ph: 0 }, wStage = 0, wRoom = 0, wT = 0, wWrong = 0, wCamH = 0, wCam = null;
 let officeStep = 0, officeBreath = 0, officeLine = 0, officeTouchHeld = false, officePos = {x:0,y:0}, officeHeading = -Math.PI/2;
-const nearOffice = () => { const O = campL(OFFICE_DOOR), S = campL(SHOP_DOOR), d = Math.hypot(wp.x - O.x, wp.y - (O.y + O.ny * 20)); return d < 32 && d <= Math.hypot(wp.x - S.x, wp.y - (S.y + S.ny * 18)); };
-const nearShop = () => { const O = campL(OFFICE_DOOR), S = campL(SHOP_DOOR), ds = Math.hypot(wp.x - S.x, wp.y - (S.y + S.ny * 18)); return ds < 30 && ds < Math.hypot(wp.x - O.x, wp.y - (O.y + O.ny * 20)); };   // the nearer door wins
+const nearOffice = () => { const O = campL(OFFICE_DOOR), S = campL(SHOP_DOOR), d = Math.hypot(wp.x - (O.x + O.nx * 20), wp.y - (O.y + O.ny * 20)); return d < 32 && d <= Math.hypot(wp.x - (S.x + S.nx * 18), wp.y - (S.y + S.ny * 18)); };
+const nearShop = () => { const O = campL(OFFICE_DOOR), S = campL(SHOP_DOOR), ds = Math.hypot(wp.x - (S.x + S.nx * 18), wp.y - (S.y + S.ny * 18)); return ds < 30 && ds < Math.hypot(wp.x - (O.x + O.nx * 20), wp.y - (O.y + O.ny * 20)); };   // the nearer door wins
 const officeLines = [
   'Moustached scheduler: Morning mate. Ready for the run?',
   'Driver: Morning! What truck am I on today?',
@@ -3744,8 +3765,8 @@ function officeInteract() {
 }
 
 function toWalk() {
-  const MB = campL(MY_BAY), OD = campL(OFFICE_DOOR);
-  state = 'walk'; wp = { x: MB.x + 50, y: MB.y, dir: Math.atan2(OD.y - MB.y, OD.x - MB.x - 50), ph: 0 }; wCamH = wp.dir; wStage = 0; wT = 0; wWrong = 0;   // facing the office
+  const MB = campL({ x: MY_BAY.x + 50, y: MY_BAY.y }, 'park'), OD = campL(OFFICE_DOOR);
+  state = 'walk'; wp = { x: MB.x, y: MB.y, dir: Math.atan2(OD.y - MB.y, OD.x - MB.x), ph: 0 }; wCamH = wp.dir; wStage = 0; wT = 0; wWrong = 0;   // facing the office
   wRoom = homeRoom >= 0 ? homeRoom : Math.floor(Math.random() * CAMP_DOORS.length);   // same room all swing if the shift began at camp
   officeStep = 0; officeBreath = 0; officeLine = 0; officeTouchHeld = false;
   if (shiftStart) {   // just stepped out of your room: facing your door, chase cam out in the walkway
@@ -3769,8 +3790,8 @@ function updateOffice(dt) {
     if(officeBreath>=2.5){officeStep=2;officeTouchHeld=false;flash('SIMULATED RESULT: 0.000 BAC. Talk to the Fleet Schedulers.');}
   }
   if(officeStep===4&&officePos.y>38){
-    state='walk';wStage=1;{const OD=campL(OFFICE_DOOR);wp.x=OD.x;wp.y=OD.y+OD.ny*23;}
-    wp.dir=Math.atan2(OFFICE_DOOR.ny,0);wCamH=wp.dir;ptrs.clear();syncBtns();flash('Head to your ute for the highway changeover.');
+    state='walk';wStage=1;const OD=campL(OFFICE_DOOR);wp.x=OD.x+OD.nx*23;wp.y=OD.y+OD.ny*23;
+    wp.dir=Math.atan2(OD.ny,OD.nx);wCamH=wp.dir;ptrs.clear();syncBtns();flash('Head to your ute for the highway changeover.');
   }
 }
 // interior chase camera that never leaves the room (so walls never have to be cut away), and an inside door on the front wall
@@ -3815,7 +3836,7 @@ function shopBlockedI(x, y) {
   return storeSolids().some(([cx, cy, w, l]) => Math.abs(x - cx) < w / 2 + 4 && Math.abs(y - cy) < l / 2 + 4);
 }
 function enterShop() { state = 'shopinside'; kit = { x: 0, y: 4, dir: -Math.PI / 2 }; ptrs.clear(); syncBtns(); flash('Shop & reception. Walk up to the desk, a shelf or a fridge and press E.'); }
-function leaveShop() { const SD = campL(SHOP_DOOR); state = 'walk'; wp.x = SD.x; wp.y = SD.y - 24; wp.dir = -Math.PI / 2; wCamH = wp.dir; ptrs.clear(); syncBtns(); flash('Back outside.'); }
+function leaveShop() { const SD = campL(SHOP_DOOR); state = 'walk'; wp.x = SD.x + SD.nx * 24; wp.y = SD.y + SD.ny * 24; wp.dir = Math.atan2(SD.ny, SD.nx); wCamH = wp.dir; ptrs.clear(); syncBtns(); flash('Back outside.'); }
 const shopNear = () => SHOP_SPOTS.find(sp => Math.hypot(kit.x - sp.x, kit.y - sp.y) < sp.r);
 function shopInteract() { const sp = shopNear(); flash(sp ? sp.msg : 'Walk up to the reception desk, a shelf or a fridge.'); }
 function updateShop(dt) {
@@ -4295,7 +4316,7 @@ function enterKitchen() {
   flash('Dining room. Walk to a counter and press E.');
 }
 function leaveKitchen() {
-  const KD = campL(KITCHEN_DOOR); state = 'walk'; wp.x = KD.x - 24; wp.y = KD.y; wp.dir = Math.PI; wCamH = wp.dir; ptrs.clear(); syncBtns();
+  const KD = KITCHEN_OUT(24); state = 'walk'; wp.x = KD.x; wp.y = KD.y; wp.dir = Math.atan2(KD.ny, KD.nx); wCamH = wp.dir; ptrs.clear(); syncBtns();
   flash(role === 'mech' ? (mStage >= 1 ? 'Fed and crib packed. The Hiace picks up at the bus stop by the wet mess.' : 'Grab a feed from the bain-marie and pack your crib bag first.') : shiftStart ? (wStage === 0 ? 'Back outside. The Schedule Office is just round the corner.' : 'Back outside. Head to your ute.') : 'Back outside.');
 }
 const kitNear = () => KIT_SPOTS.find(s => Math.hypot(kit.x - s.x, kit.y - s.y) < s.r);
@@ -4612,7 +4633,8 @@ function updateWalk(dt) {
 // chase-cam perspective for the camp: camera sits behind and above the walker and turns with them
 let WF = 520, WCY = H * .5, WCH = 70, wCos = Math.cos(.45), wSin = Math.sin(.45);   // camp camera; the walk-in workshop swaps in its own to reuse the camp people
 const WPH = .45, WNEAR = 6;
-const wCamPt = (x, y, z) => { const dx = x - wCam.x, dy = y - wCam.y, v = z - WCH, f = dx * wCam.hx + dy * wCam.hy; return [dx * wCam.rx + dy * wCam.ry, f * wCos - v * wSin, v * wCos + f * wSin]; };
+let GX = null;   // the camp layout transform of the group being drawn (see withXf)
+const wCamPt = (x, y, z) => { let dx, dy; if (GX) { const p = GX.fwd(x, y); dx = p[0] - wCam.wx; dy = p[1] - wCam.wy; } else { dx = x - wCam.x; dy = y - wCam.y; } const v = z - WCH, f = dx * wCam.hx + dy * wCam.hy; return [dx * wCam.rx + dy * wCam.ry, f * wCos - v * wSin, v * wCos + f * wSin]; };
 const wProj = q => [W / 2 + WF * q[0] / q[1], WCY - WF * q[2] / q[1]];
 let polySink = null;   // when set, wPoly queues polygons (sorted and flushed by the caller) instead of drawing
 function wPoly(pts, col) {
@@ -4635,7 +4657,8 @@ function wBox(cx, cy, w, l, z0, z1, wall, roof, a = 0) {
     const A = k[i], B = k[(i + 1) % 4], nx = B[1] - A[1], ny = -(B[0] - A[0]), mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2;
     if (nx * (wCam.x - mx) + ny * (wCam.y - my) <= 0) continue;
     const nl = Math.hypot(nx, ny) || 1;
-    wPoly([[A[0], A[1], z0], [B[0], B[1], z0], [B[0], B[1], z1], [A[0], A[1], z1]], shade(wall, .62 + .38 * Math.max(0, (nx * .35 - ny * .9) / nl)));
+    const sx = GX ? nx * GX.c - ny * GX.s : nx, sy = GX ? nx * GX.s + ny * GX.c : ny;   // light from the same side however the building is turned
+    wPoly([[A[0], A[1], z0], [B[0], B[1], z0], [B[0], B[1], z1], [A[0], A[1], z1]], shade(wall, .62 + .38 * Math.max(0, (sx * .35 - sy * .9) / nl)));
   }
   wPoly(k.map(p => [p[0], p[1], z1]), shade(roof, 1.05));
 }
@@ -5067,13 +5090,14 @@ function campCrowd(t) {
   return { folk: out, ball };
 }
 // draw fn as if the camp group had been moved by (ox, oy): the camera shifts the other way, so culling and shading stay right
-let GOFF = [0, 0];
-function withOff(ox, oy, fn) {
-  if (!ox && !oy) return fn();
-  const c = wCam, g = GOFF; wCam = { ...c, x: c.x - ox, y: c.y - oy }; GOFF = [g[0] + ox, g[1] + oy];
-  try { return fn(); } finally { wCam = c; GOFF = g; }
+// Points go through the group's transform on their way to the screen (wCamPt); the camera's position is taken back into the
+// group's own frame, so every "which side is facing the camera" test in the models still works on the original coordinates.
+function withXf(xf, fn) {
+  if (!xf || GX) return fn();
+  const c = wCam, [lx, ly] = xf.inv(c.x, c.y); wCam = { ...c, x: lx, y: ly, wx: c.x, wy: c.y }; GX = xf;
+  try { return fn(); } finally { wCam = c; GX = null; }
 }
-const drawIn = (gid, fn) => { const [ox, oy] = campGOff(gid); withOff(ox, oy, fn); };
+const drawIn = (gid, fn) => withXf(campXf(gid), fn);
 function drawWalk() {
   const hx = Math.cos(wCamH), hy = Math.sin(wCamH);
   wCam = { x: wp.x - hx * 110, y: wp.y - hy * 110, hx, hy, rx: -hy, ry: hx };
@@ -5121,11 +5145,11 @@ function drawWalk() {
   for (const [x0, y0, w, h] of [[624, 760, 12, 225], [883, 830, 10, 300]]) { wFlat(x0, y0, w, h, '#3b2c22', .13); for (let k = 0; k < 3; k++) wFlat(x0 + 2 + k * 3.5, y0, .5, h, '#151515', .135); }   // mulch garden beds with black drip lines
   for (const v of CAMP_VERANDAS) drawIn(campGid((v.x1 + v.x2) / 2, (v.y1 + v.y2) / 2), () => { const ex = v.nx * 18, ey = v.ny * 18; wPoly([[v.x1, v.y1, .3], [v.x2, v.y2, .3], [v.x2 + ex, v.y2 + ey, .3], [v.x1 + ex, v.y1 + ey, .3]], '#d2a48b'); });
   // gid: the layout group the piece belongs to (found from where it stands if not given; 'none' = fixed, e.g. people walking about)
-  const ents = [], add = (x, y, fn, gid) => { const [ox, oy] = campGOff(gid || campGid(x, y)); x += ox; y += oy;
-    const f = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (Math.abs(lat) < f * .72 + 140) ents.push({ f, fn: ox || oy ? () => withOff(ox, oy, fn) : fn }); };   // skip things well off to the side
+  const ents = [], add = (x, y, fn, gid) => { const xf = campXf(gid || campGid(x, y)); if (xf) [x, y] = xf.fwd(x, y);
+    const f = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (Math.abs(lat) < f * .72 + 140) ents.push({ f, fn: xf ? () => withXf(xf, fn) : fn }); };   // skip things well off to the side
   const [kx, ky, kw, kh] = CAMP_BIG.kitchen, [mx, my, mw, mh] = CAMP_BIG.mess, [ox, oy, ow, oh] = CAMP_BIG.office;
   // a building between the chase camera and the walker is drawn see-through so you never lose sight of yourself
-  const blocksView = (x, y, w, h) => { for (let t = .05; t < .97; t += .04) { const px = wCam.x + (wp.x - GOFF[0] - wCam.x) * t, py = wCam.y + (wp.y - GOFF[1] - wCam.y) * t; if (px > x - 4 && px < x + w + 4 && py > y - 4 && py < y + h + 4) return true; } return false; };
+  const blocksView = (x, y, w, h) => { const wpl = GX ? GX.inv(wp.x, wp.y) : [wp.x, wp.y]; for (let t = .05; t < .97; t += .04) { const px = wCam.x + (wpl[0] - wCam.x) * t, py = wCam.y + (wpl[1] - wCam.y) * t; if (px > x - 4 && px < x + w + 4 && py > y - 4 && py < y + h + 4) return true; } return false; };
   const ghost = (x, y, w, h, fn) => () => { const g = blocksView(x, y, w, h); if (g) ctx.globalAlpha = .28; fn(); ctx.globalAlpha = 1; };
   const near2 = (x, y, r = 240) => Math.hypot(x - wCam.x, y - wCam.y) < r;
   for (const b of [...CAMP_WINGS, ...CAMP_DECOR]) add(b.x + b.w / 2, b.y + b.h / 2, ghost(b.x, b.y, b.w, b.h, () => {
@@ -5198,7 +5222,7 @@ function drawWalk() {
     wText('DINING ROOM', x - 1, y, 42.8, 5, '#fff');
     ctx.globalAlpha = 1;
   });
-  const goal = role === 'mech' ? (mStage === 0 ? { x: campL(KITCHEN_DOOR).x - 6, y: campL(KITCHEN_DOOR).y, nx: -1, ny: 0 } : { x: MECH_BUS_WAIT.x + 12, y: MECH_BUS_WAIT.y, nx: -1, ny: 0 }) : wStage === 0 ? campL(OFFICE_DOOR) : wStage === 1 ? campL(shiftStart ? YOUR_UTE : CAMP_DOORS[wRoom]) : null;
+  const goal = role === 'mech' ? (mStage === 0 ? KITCHEN_OUT(6) : { x: MECH_BUS_WAIT.x + 12, y: MECH_BUS_WAIT.y, nx: -1, ny: 0 }) : wStage === 0 ? campL(OFFICE_DOOR) : wStage === 1 ? campL(shiftStart ? YOUR_UTE : CAMP_DOORS[wRoom]) : null;
   if (goal) add(goal.x + goal.nx * 12, goal.y + goal.ny * 12, () => {   // glowing beacon over the target door (already in moved coordinates)
     const b = wCamPt(goal.x + goal.nx * 12, goal.y + goal.ny * 12, 0), t = wCamPt(goal.x + goal.nx * 12, goal.y + goal.ny * 12, 140);
     if (b[1] < WNEAR || t[1] < WNEAR) return;
@@ -5316,8 +5340,8 @@ function drawWalk() {
     for (const sx of [-1, 1]) wBox(MESS_BIG.x + sx * 14, MESS_BIG.y, 5, MESS_BIG.len, 7.5, 9, wood, woodTop);
     wBox(MESS_BIG.x, MESS_BIG.y, 16, MESS_BIG.len, 13, 14.5, wood, woodTop);
   });
-  { const cs = [[MESS.x0, MESS.y0], [MESS.x1, MESS.y0], [MESS.x1, MESS.y1], [MESS.x0, MESS.y1]], [mox, moy] = campGOff('mess'), fmin = Math.min(...cs.map(([x, y]) => (x + mox - wCam.x) * hx + (y + moy - wCam.y) * hy));
-    ents.push({ f: fmin - 1, fn: () => withOff(mox, moy, () => {   // roof last, so everyone underneath shows through it
+  { const cs = [[MESS.x0, MESS.y0], [MESS.x1, MESS.y0], [MESS.x1, MESS.y1], [MESS.x0, MESS.y1]], mxf = campXf('mess'), fmin = Math.min(...cs.map(([x, y]) => { if (mxf) [x, y] = mxf.fwd(x, y); return (x - wCam.x) * hx + (y - wCam.y) * hy; }));
+    ents.push({ f: fmin - 1, fn: () => withXf(mxf, () => {   // roof last, so everyone underneath shows through it
       wPoly(cs.map(([x, y]) => [x, y, 44]), 'rgba(200,206,210,.38)');
       for (const y of [MESS.y0, MESS.y1]) wBox(815, y, 122, 2, 42, 46, '#2f6f3f', '#3f7f4f');
       for (const x of [MESS.x0, MESS.x1]) wBox(x, 1195, 2, 192, 42, 46, '#2f6f3f', '#3f7f4f');
@@ -5411,8 +5435,9 @@ function drawWalk() {
   add(BIG_PARK.x0 + 6, 970, () => { wBox(BIG_PARK.x0 + 6, 970, 2, 2, 0, 40, '#7a848b', '#7a848b'); wBox(BIG_PARK.x0 + 6, 970, 2.5, 34, 40, 52, '#1d5fb4', '#1d5fb4'); wText('CAR PARK', BIG_PARK.x0 + 5, 970, 46, 7, '#fff'); });
   function folkAt(x, y, o) { const d = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(x, y, () => campHuman(x, y, false, false, { ...o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' }), 'none'); }
   const crowd = campCrowd(wT);
-  for (const f of crowd.folk) { const d = (f.x - wCam.x) * hx + (f.y - wCam.y) * hy, lat = (f.x - wCam.x) * -hy + (f.y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(f.x, f.y, () => campHuman(f.x, f.y, false, false, { ...f.o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' }), f.g || 'none'); }
-  add(crowd.ball[0], crowd.ball[1], () => campOval(crowd.ball[0], crowd.ball[1], crowd.ball[2], 1.7, 1.7, 1.7, '#e2701c'), 'court');
+  for (const f of crowd.folk) { const fx = f.g && campXf(f.g); if (fx) { [f.x, f.y] = fx.fwd(f.x, f.y); f.o.dir = (f.o.dir || 0) + fx.a; }   // people move and turn with their group, unstretched
+    const d = (f.x - wCam.x) * hx + (f.y - wCam.y) * hy, lat = (f.x - wCam.x) * -hy + (f.y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(f.x, f.y, () => campHuman(f.x, f.y, false, false, { ...f.o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' }), 'none'); }
+  { const bx = campXf('court'), [bx0, by0] = bx ? bx.fwd(crowd.ball[0], crowd.ball[1]) : crowd.ball; add(bx0, by0, () => campOval(bx0, by0, crowd.ball[2], 1.7, 1.7, 1.7, '#e2701c'), 'none'); }
   for (const [bx, by, a] of [[728, 1040, Math.PI], [748, 1068, -Math.PI / 2]]) add(bx, by, () => {   // courtyard benches facing the tree
     const c = Math.cos(a), sn = Math.sin(a), Pt = (u, v) => [bx + u * c - v * sn, by + u * sn + v * c];
     for (const u of [-6, 6]) { const [lx, ly] = Pt(u, 0); wBox(lx, ly, 1.2, 1.2, 0, 4, '#3a3f44', '#3a3f44'); }

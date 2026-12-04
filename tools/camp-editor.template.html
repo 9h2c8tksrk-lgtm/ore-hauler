@@ -46,6 +46,9 @@
   <div id="wrap"><canvas id="cv"></canvas><div id="help"></div></div>
   <footer>
     <div id="info"></div>
+    <button id="rotl" title="Turn the selected building 90° left (Q)">⟲ 90°</button>
+    <button id="rotr" title="Turn the selected building 90° right (E)">⟳ 90°</button>
+    <button id="size1" title="Back to its normal size">Normal size</button>
     <button id="reset" title="Put the selected building back where it is in the live game (R)">Reset selected</button>
     <button id="revert" title="Throw away all edits and start again from the live layout (tap twice)">Revert to live</button>
     <button id="orig" title="Put every building back where it was originally">Original layout</button>
@@ -61,109 +64,185 @@
 <script>
 // Camp data is baked in by tools/build-camp-editor.js from the game itself (footprints in world units, original positions).
 const D = /*__CAMP_DATA__*/null;
-const SNAP = 5, DRAFT_KEY = 'oreCampEditorDraft';
+const SNAP = 5, ROT_SNAP = 15, DRAFT_KEY = 'oreCampEditorDraft', MIN_S = .3, MAX_S = 3;
 const LIVE = D.layout || {};
 const clone = o => JSON.parse(JSON.stringify(o));
-const clean = o => { const r = {}; for (const k of Object.keys(o).sort()) if (o[k] && (o[k][0] || o[k][1])) r[k] = [o[k][0], o[k][1]]; return r; };
+const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+// an entry is [dx, dy, turn degrees, x stretch, y stretch]; trailing defaults are left off, untouched groups are dropped
+const full = v => { const [dx = 0, dy = 0, r = 0, sx = 1, sy = 1] = v || []; return [dx, dy, r, sx, sy]; };
+function pack(v) {
+  const [dx, dy, r, sx, sy] = full(v), a = [r1(dx), r1(dy), r1(((r % 360) + 540) % 360 - 180), r2(sx), r2(sy)];
+  if (a[2] === -180) a[2] = 180;
+  if (a[3] === 1 && a[4] === 1) { a.length = 3; if (!a[2]) a.length = 2; }
+  return a.every(x => !x) ? null : a;
+}
+const same = (a, b) => JSON.stringify(pack(a)) === JSON.stringify(pack(b));
+const clean = o => { const r = {}; for (const k of Object.keys(o).sort()) { const p = pack(o[k]); if (p && !(p.length === 2 && !p[0] && !p[1])) r[k] = p; } return r; };
 let lay = clone(LIVE);
 try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.base === JSON.stringify(clean(LIVE))) lay = d.lay; } catch (e) {}
 const undo = [];
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), $ = id => document.getElementById(id);
 let view = { s: 1, cx: 0, cy: 0 }, sel = null, drag = null, pan = null, pinch = null, cw = 0, ch = 0, dpr = 1;
-const touches = new Map();
+const touches = new Map(), coarse = matchMedia('(pointer: coarse)').matches;
 
-const off = g => lay[g.id] || [0, 0];
-const rectOf = g => { const [ox, oy] = off(g); return [g.x + ox, g.y + oy, g.w, g.h]; };
-const overlap = (a, b, i = 4) => a[0] + i < b[0] + b[2] - i && b[0] + i < a[0] + a[2] - i && a[1] + i < b[1] + b[3] - i && b[1] + i < a[1] + a[3] - i;
-const clashes = g => { const r = rectOf(g); return D.groups.some(o => o !== g && overlap(r, rectOf(o))); };
+// geometry: each group turns and stretches about its own centre, then moves by (dx, dy)
+const get = g => full(lay[g.id]);
+function setv(g, v) { const p = pack(v); if (p) lay[g.id] = p; else delete lay[g.id]; }
+function xf(g, v = get(g)) {
+  const [dx, dy, r, sx, sy] = v, cx = g.x + g.w / 2, cy = g.y + g.h / 2, a = r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return { cx, cy, dx, dy, a, c, s, sx, sy, W: g.w * sx, H: g.h * sy, mx: cx + dx, my: cy + dy,
+    fwd: (x, y) => { const u = (x - cx) * sx, w = (y - cy) * sy; return [cx + dx + u * c - w * s, cy + dy + u * s + w * c]; },
+    inv: (x, y) => { const u = x - cx - dx, w = y - cy - dy; return [cx + (u * c + w * s) / sx, cy + (-u * s + w * c) / sy]; } };
+}
+const corners = (g, v, ins = 0) => { const t = xf(g, v), hw = Math.max(1, t.W / 2 - ins), hh = Math.max(1, t.H / 2 - ins);
+  return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([u, w]) => [t.mx + u * t.c - w * t.s, t.my + u * t.s + w * t.c]); };
+function sat(A, B) {   // do two convex quads overlap?
+  for (const P of [A, B]) for (let i = 0; i < 4; i++) {
+    const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % 4], nx = y2 - y1, ny = x1 - x2, pr = Q => Q.map(([x, y]) => x * nx + y * ny);
+    const a = pr(A), b = pr(B); if (Math.max(...a) <= Math.min(...b) || Math.max(...b) <= Math.min(...a)) return false;
+  }
+  return true;
+}
+const clashes = g => { const A = corners(g, undefined, 4); return D.groups.some(o => o !== g && sat(A, corners(o, undefined, 4))); };
+function keepIn(g, v) {   // slide the whole footprint back inside the camp fence
+  const C = corners(g, v), xs = C.map(p => p[0]), ys = C.map(p => p[1]);
+  v[0] += Math.max(0, D.x0 + 10 - Math.min(...xs)) - Math.max(0, Math.max(...xs) - (D.x1 - 10));
+  v[1] += Math.max(0, 10 - Math.min(...ys)) - Math.max(0, Math.max(...ys) - (D.h - 10));
+  return v;
+}
 const toScr = (x, y) => [cw / 2 + (x - view.cx) * view.s, ch / 2 + (y - view.cy) * view.s];
 const toWorld = (sx, sy) => [view.cx + (sx - cw / 2) / view.s, view.cy + (sy - ch / 2) / view.s];
-function setOff(g, dx, dy) {
-  dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP;
-  dx = Math.max(D.x0 + 10 - g.x, Math.min(D.x1 - 10 - g.x - g.w, dx)); dy = Math.max(10 - g.y, Math.min(D.h - 10 - g.y - g.h, dy));
-  if (dx || dy) lay[g.id] = [dx, dy]; else delete lay[g.id];
-}
 function remember() { undo.push(JSON.stringify(lay)); if (undo.length > 200) undo.shift(); }
 function save() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ base: JSON.stringify(clean(LIVE)), lay: clean(lay) })); } catch (e) {} ui(); draw(); }
 function fit() { const W = D.x1 - D.x0 + 60, H = D.h + 60; view.s = Math.min(cw / W, ch / H); view.cx = (D.x0 + D.x1) / 2; view.cy = D.h / 2; draw(); }
 function zoom(k, sx = cw / 2, sy = ch / 2) {
   const [wx, wy] = toWorld(sx, sy), s0 = Math.min(cw / (D.x1 - D.x0 + 60), ch / (D.h + 60));
-  view.s = Math.max(s0 * .8, Math.min(s0 * 10, view.s * k)); const [nx, ny] = toWorld(sx, sy); view.cx += wx - nx; view.cy += wy - ny; draw();
+  view.s = Math.max(s0 * .8, Math.min(s0 * 12, view.s * k)); const [nx, ny] = toWorld(sx, sy); view.cx += wx - nx; view.cy += wy - ny; draw();
 }
 function hit(x, y) {   // the smallest group under the point wins, so a container next to a big block can still be picked
-  let best = null; const pad = 4 / view.s;
-  for (const g of D.groups) { const [gx, gy, gw, gh] = rectOf(g); if (x > gx - pad && x < gx + gw + pad && y > gy - pad && y < gy + gh + pad && (!best || gw * gh < best.w * best.h)) best = g; }
+  let best = null, ba = 0;
+  for (const g of D.groups) { const t = xf(g), [lx, ly] = t.inv(x, y), px = 4 / view.s / t.sx, py = 4 / view.s / t.sy, area = t.W * t.H;
+    if (lx > g.x - px && lx < g.x + g.w + px && ly > g.y - py && ly < g.y + g.h + py && (!best || area < ba)) { best = g; ba = area; } }
   return best;
+}
+// handles on the selected building: a turn knob above it and a stretch grip on each side (screen positions)
+const HANDLE_R = () => coarse ? 13 : 8;
+function handles(g) {
+  const t = xf(g), out = [], gap = 26 / view.s, P = (u, w) => toScr(t.mx + u * t.c - w * t.s, t.my + u * t.s + w * t.c);
+  out.push({ k: 'rot', p: P(0, -t.H / 2 - gap), base: P(0, -t.H / 2) });
+  for (const [k, u, w] of [['e', t.W / 2, 0], ['w', -t.W / 2, 0], ['s', 0, t.H / 2], ['n', 0, -t.H / 2]]) out.push({ k, p: P(u, w) });
+  return out;
 }
 function resize() {
   const r = $('wrap').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
 }
+function quad(C) { ctx.beginPath(); C.forEach(([x, y], i) => { const [sx, sy] = toScr(x, y); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath(); }
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#7d6446'; ctx.fillRect(0, 0, cw, ch);
   const [fx, fy] = toScr(D.x0, 0); ctx.fillStyle = '#b99a6e'; ctx.fillRect(fx, fy, (D.x1 - D.x0) * view.s, D.h * view.s);
   ctx.strokeStyle = 'rgba(60,35,20,.8)'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(fx, fy, (D.x1 - D.x0) * view.s, D.h * view.s); ctx.setLineDash([]);
-  const R = ([x, y, w, h, c], ox = 0, oy = 0) => { const [sx, sy] = toScr(x + ox, y + oy); ctx.fillStyle = c; ctx.fillRect(sx, sy, w * view.s, h * view.s); };
-  for (const s of D.fixed) R(s);
+  for (const [x, y, w, h, c] of D.fixed) { const [sx, sy] = toScr(x, y); ctx.fillStyle = c; ctx.fillRect(sx, sy, w * view.s, h * view.s); }
   const order = [...D.groups].sort((a, b) => b.w * b.h - a.w * a.h);
-  for (const g of order) { const [ox, oy] = off(g); for (const s of g.shapes) R(s, ox, oy); }
+  for (const g of order) {   // each group's shapes drawn in its own turned and stretched frame
+    const t = xf(g), [ox, oy] = toScr(t.mx, t.my);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(ox, oy); ctx.rotate(t.a); ctx.scale(view.s * t.sx, view.s * t.sy); ctx.translate(-t.cx, -t.cy);
+    for (const [x, y, w, h, c] of g.shapes) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   for (const g of order) {   // outlines and labels on top
-    const [ox, oy] = off(g), live = LIVE[g.id] || [0, 0], [gx, gy] = toScr(g.x + ox, g.y + oy), gw = g.w * view.s, gh = g.h * view.s, c = clashes(g);
-    if (ox !== live[0] || oy !== live[1]) {   // ghost where it stands in the live game
-      const [lx, ly] = toScr(g.x + live[0], g.y + live[1]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(lx, ly, gw, gh); ctx.setLineDash([]);
-    }
-    if (c || sel === g || ox !== live[0] || oy !== live[1]) { ctx.strokeStyle = c ? '#ff3b30' : sel === g ? '#ffe040' : 'rgba(255,224,64,.7)'; ctx.lineWidth = sel === g ? 3 : c ? 2 : 1.2; ctx.strokeRect(gx - 1, gy - 1, gw + 2, gh + 2); }
-    const fs = Math.max(9, Math.min(14, 4 + view.s * 14));
+    const live = full(LIVE[g.id]), moved = !same(get(g), live), c = clashes(g), t = xf(g);
+    if (moved) { quad(corners(g, live)); ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }   // where it stands in the live game
+    if (c || sel === g || moved) { quad(corners(g)); ctx.strokeStyle = c ? '#ff3b30' : sel === g ? '#ffe040' : 'rgba(255,224,64,.7)'; ctx.lineWidth = sel === g ? 3 : c ? 2 : 1.2; ctx.stroke(); }
+    const fs = Math.max(9, Math.min(14, 4 + view.s * 14)), [lx, ly] = toScr(t.mx, t.my), span = Math.min(t.W, t.H * 3) * view.s;
     ctx.font = `600 ${fs}px system-ui, sans-serif`; const tw = ctx.measureText(g.label).width;
-    if (tw < gw + 24 && gh > fs) { ctx.fillStyle = 'rgba(10,16,24,.62)'; ctx.fillRect(gx + gw / 2 - tw / 2 - 3, gy + gh / 2 - fs * .7, tw + 6, fs * 1.4); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(g.label, gx + gw / 2, gy + gh / 2 + .5); }
+    if (tw < span + 24 && Math.min(t.W, t.H) * view.s > fs) { ctx.fillStyle = 'rgba(10,16,24,.62)'; ctx.fillRect(lx - tw / 2 - 3, ly - fs * .7, tw + 6, fs * 1.4); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(g.label, lx, ly + .5); }
+  }
+  if (sel) {
+    const hs = handles(sel), R = HANDLE_R();
+    ctx.strokeStyle = '#ffe040'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...hs[0].base); ctx.lineTo(...hs[0].p); ctx.stroke();
+    for (const h of hs) {
+      ctx.beginPath(); if (h.k === 'rot') ctx.arc(h.p[0], h.p[1], R, 0, 7); else ctx.rect(h.p[0] - R * .75, h.p[1] - R * .75, R * 1.5, R * 1.5);
+      ctx.fillStyle = h.k === 'rot' ? '#ffe040' : '#fff'; ctx.fill(); ctx.strokeStyle = '#1a222b'; ctx.lineWidth = 1.5; ctx.stroke();
+      if (h.k === 'rot') { ctx.fillStyle = '#1a222b'; ctx.font = `bold ${R * 1.3}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('↻', h.p[0], h.p[1] + 1); }
+    }
   }
 }
 function ui() {
-  const now = clean(lay), live = clean(LIVE), changed = D.groups.filter(g => JSON.stringify(now[g.id] || [0, 0]) !== JSON.stringify(live[g.id] || [0, 0])).length;
+  const now = clean(lay), live = clean(LIVE), changed = D.groups.filter(g => !same(now[g.id], live[g.id])).length;
   $('status').textContent = changed ? `${changed} building${changed > 1 ? 's' : ''} changed from the live game` : 'Matches the live game';
   const n = D.groups.filter(clashes).length;
-  if (sel) { const [ox, oy] = off(sel), l = LIVE[sel.id] || [0, 0]; $('info').innerHTML = `<b>${sel.name}</b> &nbsp; offset ${ox}, ${oy} from original${ox !== l[0] || oy !== l[1] ? ` (live: ${l[0]}, ${l[1]})` : ''}${clashes(sel) ? ' &nbsp;<span class="warn">⚠ overlapping</span>' : ''}`; }
-  else $('info').innerHTML = n ? `<span class="warn">⚠ ${n} buildings overlap (red)</span>` : 'Click or tap a building to select it, then drag it.';
-  $('undo').disabled = !undo.length; $('reset').disabled = !sel || JSON.stringify(off(sel)) === JSON.stringify(LIVE[sel.id] || [0, 0]);
+  if (sel) { const [dx, dy, r, sx, sy] = get(sel), t = xf(sel);
+    $('info').innerHTML = `<b>${sel.name}</b> &nbsp; moved ${r1(dx)}, ${r1(dy)} · turned ${r1(r)}° · size ${Math.round(t.W)} × ${Math.round(t.H)}${sx !== 1 || sy !== 1 ? ` (${Math.round(sx * 100)}% × ${Math.round(sy * 100)}%)` : ''}${clashes(sel) ? ' &nbsp;<span class="warn">⚠ overlapping</span>' : ''}`; }
+  else $('info').innerHTML = n ? `<span class="warn">⚠ ${n} buildings overlap (red)</span>` : 'Tap a building to select it: drag to move, ↻ knob to turn, white squares to stretch.';
+  $('undo').disabled = !undo.length; $('reset').disabled = !sel || same(get(sel), LIVE[sel.id]);
+  for (const id of ['rotl', 'rotr']) $(id).disabled = !sel;
+  $('size1').disabled = !sel || (get(sel)[3] === 1 && get(sel)[4] === 1);
   $('revert').disabled = !changed; $('orig').disabled = !Object.keys(now).length;
 }
 const P = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId); const p = P(e); touches.set(e.pointerId, p);
   if (touches.size === 2) {   // pinch to zoom: drop any drag
-    if (drag && drag.moved) { lay = JSON.parse(undo.pop()); } drag = null; pan = null;
-    const [a, b] = [...touches.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; draw(); return;
+    if (drag && drag.moved) lay = JSON.parse(undo.pop()); drag = null; pan = null;
+    const [a, b] = [...touches.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; ui(); draw(); return;
+  }
+  if (sel) {   // a handle of the selected building?
+    const h = handles(sel).find(h => Math.hypot(p[0] - h.p[0], p[1] - h.p[1]) < HANDLE_R() + (coarse ? 8 : 4));
+    if (h) {
+      remember(); const v = get(sel), t = xf(sel), u = [t.c, t.s], w = [-t.s, t.c];
+      // stretch keeps the opposite side where it is: F is the middle of that side, ax the direction we pull in
+      const sgn = h.k === 'e' || h.k === 's' ? 1 : -1, ax = h.k === 'e' || h.k === 'w' ? u : w, half = (h.k === 'e' || h.k === 'w' ? t.W : t.H) / 2;
+      drag = { id: e.pointerId, g: sel, k: h.k, v, moved: false, F: [t.mx - sgn * ax[0] * half, t.my - sgn * ax[1] * half], ax: [ax[0] * sgn, ax[1] * sgn] };
+      cv.classList.add('dragging'); return;
+    }
   }
   const [wx, wy] = toWorld(...p), g = hit(wx, wy);
-  if (g) { sel = g; const [ox, oy] = off(g); remember(); drag = { id: e.pointerId, g, wx, wy, ox, oy, moved: false }; cv.classList.add('dragging'); }
+  if (g) { sel = g; remember(); drag = { id: e.pointerId, g, k: 'move', wx, wy, v: get(g), moved: false }; cv.classList.add('dragging'); }
   else { sel = null; pan = { id: e.pointerId, p, cx: view.cx, cy: view.cy }; }
   ui(); draw();
 });
+function dragTo(d, p, fine) {
+  const g = d.g, v = [...d.v], [wx, wy] = toWorld(...p), t = xf(g, d.v);
+  if (d.k === 'move') { v[0] = Math.round((d.v[0] + wx - d.wx) / SNAP) * SNAP; v[1] = Math.round((d.v[1] + wy - d.wy) / SNAP) * SNAP; }
+  else if (d.k === 'rot') { const a = Math.atan2(wy - t.my, wx - t.mx) * 180 / Math.PI + 90, st = fine ? 1 : ROT_SNAP; v[2] = Math.round(a / st) * st; }
+  else {   // stretch along one axis; the far side stays put
+    const along = d.k === 'e' || d.k === 'w', base = along ? g.w : g.h, L = Math.max(base * MIN_S, Math.min(base * MAX_S, (wx - d.F[0]) * d.ax[0] + (wy - d.F[1]) * d.ax[1]));
+    const st = fine ? .01 : .05, sc = Math.max(MIN_S, Math.min(MAX_S, Math.round(L / base / st) * st)), len = sc * base;
+    v[along ? 3 : 4] = sc;
+    const mx = d.F[0] + d.ax[0] * len / 2, my = d.F[1] + d.ax[1] * len / 2; v[0] = mx - (g.x + g.w / 2); v[1] = my - (g.y + g.h / 2);
+  }
+  setv(g, keepIn(g, v)); d.moved = true;
+}
 cv.addEventListener('pointermove', e => {
   if (!touches.has(e.pointerId)) return; const p = P(e); touches.set(e.pointerId, p);
   if (pinch && touches.size === 2) { const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoom(pinch.s * d / pinch.d / view.s, pinch.m[0], pinch.m[1]); return; }
-  if (drag && drag.id === e.pointerId) { const [wx, wy] = toWorld(...p); setOff(drag.g, drag.ox + wx - drag.wx, drag.oy + wy - drag.wy); drag.moved = true; ui(); draw(); }
+  if (drag && drag.id === e.pointerId) { dragTo(drag, p, e.shiftKey); ui(); draw(); }
   else if (pan && pan.id === e.pointerId) { view.cx = pan.cx - (p[0] - pan.p[0]) / view.s; view.cy = pan.cy - (p[1] - pan.p[1]) / view.s; draw(); }
 });
 const end = e => {
   touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
-  if (drag && drag.id === e.pointerId) { if (!drag.moved || JSON.stringify(off(drag.g)) === JSON.stringify([drag.ox, drag.oy])) undo.pop(); drag = null; cv.classList.remove('dragging'); save(); }
+  if (drag && drag.id === e.pointerId) { if (!drag.moved || same(get(drag.g), drag.v)) undo.pop(); drag = null; cv.classList.remove('dragging'); save(); }
   if (pan && pan.id === e.pointerId) pan = null;
 };
 cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
 cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), ...P(e)); }, { passive: false });
+function edit(fn) { if (!sel) return; remember(); const v = get(sel); fn(v); setv(sel, keepIn(sel, v)); save(); }
+const turn = deg => edit(v => { v[2] = Math.round((v[2] + deg) / ROT_SNAP) * ROT_SNAP; });
 addEventListener('keydown', e => {
   if ($('modal').classList.contains('on')) { if (e.key === 'Escape') closeModal(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
   if (e.key === '+' || e.key === '=') return zoom(1.3); if (e.key === '-') return zoom(1 / 1.3); if (e.key === '0') return fit();
   if (e.key === 'Escape') { sel = null; ui(); draw(); return; }
   if (e.key === 'Tab') { e.preventDefault(); const i = sel ? D.groups.indexOf(sel) : -1; sel = D.groups[(i + (e.shiftKey ? D.groups.length - 1 : 1)) % D.groups.length]; ui(); draw(); return; }
+  if (e.key === '[' || e.key === 'q' || e.key === 'Q') return turn(e.shiftKey ? -ROT_SNAP : -90);
+  if (e.key === ']' || e.key === 'e' || e.key === 'E') return turn(e.shiftKey ? ROT_SNAP : 90);
   const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  if (mv && sel) { e.preventDefault(); const st = e.shiftKey ? 25 : SNAP, [ox, oy] = off(sel); remember(); setOff(sel, ox + mv[0] * st, oy + mv[1] * st); save(); return; }
+  if (mv && sel) { e.preventDefault(); const st = e.shiftKey ? 25 : SNAP; edit(v => { v[0] += mv[0] * st; v[1] += mv[1] * st; }); return; }
   if ((e.key === 'r' || e.key === 'R') && sel) resetSel();
 });
 function doUndo() { if (!undo.length) return; lay = JSON.parse(undo.pop()); save(); }
-function resetSel() { if (!sel) return; remember(); const l = LIVE[sel.id]; if (l) lay[sel.id] = [...l]; else delete lay[sel.id]; save(); }
+function resetSel() { if (!sel) return; remember(); setv(sel, full(LIVE[sel.id])); save(); }
 let modalOk = null;
 function openModal(title, text, value, okLabel, ok, readonly) {
   $('mt').textContent = title; $('mp').textContent = text; $('mx').value = value; $('mx').readOnly = !!readonly; $('mok').textContent = okLabel; modalOk = ok;
@@ -173,6 +252,8 @@ function closeModal() { $('modal').classList.remove('on'); }
 $('mcancel').onclick = closeModal;
 $('mok').onclick = () => { if (modalOk) modalOk(); };
 $('undo').onclick = doUndo; $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit; $('reset').onclick = resetSel;
+$('rotl').onclick = () => turn(-90); $('rotr').onclick = () => turn(90);
+$('size1').onclick = () => edit(v => { const g = sel, t = xf(g, v); v[3] = 1; v[4] = 1; v[0] = t.mx - (g.x + g.w / 2); v[1] = t.my - (g.y + g.h / 2); });
 // two-tap confirm (pop-up dialogs are blocked where the editor is hosted)
 const armed = {};
 function twoTap(id, label, run) {
@@ -192,11 +273,11 @@ $('export').onclick = () => {
 };
 $('load').onclick = () => openModal('Paste a layout', 'Paste a layout exported from this editor. It replaces what is on the map (you can undo).', '', 'Load', () => {
   try { const o = JSON.parse($('mx').value || '{}'); const ids = new Set(D.groups.map(g => g.id));
-    for (const [k, v] of Object.entries(o)) if (!ids.has(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) throw new Error('unknown or bad entry: ' + k);
+    for (const [k, v] of Object.entries(o)) if (!ids.has(k) || !Array.isArray(v) || v.length < 2 || v.length > 5 || !v.every(Number.isFinite) || (v.length > 3 && (v[3] <= 0 || v[4] <= 0))) throw new Error('unknown or bad entry: ' + k);
     remember(); lay = clean(o); closeModal(); save(); } catch (e) { $('mp').textContent = 'That is not a valid layout: ' + e.message; }
 });
-$('help').textContent = matchMedia('(pointer: coarse)').matches ? 'Drag buildings · drag ground to pan · pinch to zoom' : 'Drag buildings · drag ground to pan · wheel to zoom · arrows nudge (Shift ×5) · Tab next · R reset · Ctrl+Z undo';
-addEventListener('resize', () => { resize(); draw(); });
+$('help').textContent = coarse ? 'Drag to move · ↻ knob turns (15° steps) · white squares stretch · pinch to zoom' : 'Drag to move · ↻ knob turns (Shift: 1°) · white squares stretch (Shift: fine) · Q/E turn 90° · arrows nudge · Ctrl+Z undo';
+const ro = new ResizeObserver(() => { resize(); draw(); }); ro.observe($('wrap'));   // the header and footer wrap as their text changes
 resize(); fit(); ui();
 </script>
 </body>

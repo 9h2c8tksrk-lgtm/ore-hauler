@@ -4,7 +4,8 @@ Only `index.html` is deployed to GitHub Pages, so nothing in `tools/` goes live.
 
 ## Edit the layout
 Open `tools/camp-editor.html` in a browser (double-click it; no server needed).
-Drag buildings around. Your draft is kept in that browser until you export it.
+Drag buildings to move them, the ↻ knob to turn them, and the white squares to stretch them
+(⟲/⟳ 90° and Normal size are in the footer). Yellow marks are doors. Your draft is kept in that browser until you export it.
 Dashed outlines show where a building sits in the live game; red means two buildings overlap.
 
 ## Push a layout live

@@ -33,6 +33,11 @@ const fs = require('fs'), path = require('path'), { chromium } = require('playwr
         sh.push(r(g.x, g.y, g.w, g.h, '#bdb6a6'), r(g.x, g.y, g.w, 4, g.col)); for (const [tx, ty] of MESS_SMALL) sh.push(r(tx - 10, ty - 10, 20, 20, '#a06a3e'));
         sh.push(r(MESS_BIG.x - 8, MESS_BIG.y - MESS_BIG.len / 2, 16, MESS_BIG.len, '#a06a3e'));
       } else sh.push(r(g.x, g.y, g.w, g.h, '#d2cfc6'), r(g.x, g.y, g.w, Math.min(g.h, 6), g.col));
+      // doors in yellow on the inside of their wall, so you can see which way a building opens
+      const door = (d, len = 24) => { const t = 5; sh.push(d.ny ? r(d.x - len / 2, d.ny > 0 ? d.y - t : d.y, len, t, '#ffd23a') : r(d.nx > 0 ? d.x - t : d.x, d.y - len / 2, t, len, '#ffd23a')); };
+      if (g.id === 'office') door(OFFICE_DOOR); if (g.id === 'shop') door(SHOP_DOOR); if (g.id === 'gym') door(GYM_DOOR);
+      if (g.id === 'kitchen') door({ x: KITCHEN_DOOR.x, y: KITCHEN_DOOR.y, nx: -1, ny: 0 }, 30);
+      if (g.kind === 'pod') for (const d of CAMP_DOORS) if (d.x >= g.x && d.x <= g.x + g.w && d.y >= g.y && d.y <= g.y + g.h) door(d, 6);
       const label = g.kind === 'pod' ? g.name.replace(/^Rooms (\D+)\d+.*$/, '$1 block') : g.name;
       return { id: g.id, name: g.name, label, x: g.x, y: g.y, w: g.w, h: g.h, shapes: sh };
     });
