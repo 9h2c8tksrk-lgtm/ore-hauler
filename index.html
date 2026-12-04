@@ -1210,6 +1210,16 @@ function romTrailerLoaded() {   // after a good bucket goes in: grade check
 }
 // ---------- water cart mini game ----------
 const W_TIME = 120;
+// the water cart gets more room than the loaders: open ground east of the road train and south of the pad, and it can drive round behind the trailers
+const WATER_YARD = { x0: 25, x1: YARD.w + 300, y0: 30, y1: YARD.h + 260 };
+function pushOutTrailersCart(o) {   // like pushOutTrailers, but out whichever side is nearer, so the cart can work both sides of the road train
+  const lim = TR_W / 2 + 36; let hit = -1;
+  for (let i = 0; i < NT; i++) {
+    const p = trPose(i), [lx, ly] = trLoc(p, o.x, o.y);
+    if (Math.abs(ly) < TR_H / 2 + 10 && Math.abs(lx) < lim) { [o.x, o.y] = trWorld(p, lx < 0 ? -lim : lim, ly); hit = i; }
+  }
+  return hit;
+}
 function startWaterCart() {
   if (!takeName()) return;
   state = 'water'; chaseView = true; fills = [0, 0, 0, 0]; pileSeg = Array(SEG_N).fill(1); spills = []; particles = [];
@@ -1225,8 +1235,8 @@ function updateWater(dt) {
   c.v += (thr ? thr * (thr > 0 ? 55 : 70) : -Math.sign(c.v) * Math.min(Math.abs(c.v), 45 * dt) / dt) * dt;
   c.v = Math.max(-35, Math.min(105, c.v)); if (lvStop() && Math.hypot(c.x - rom.lv.x, c.y - rom.lv.y) < 60) c.v = Math.min(c.v, 0);
   c.angle += steer * 1.5 * dt * Math.max(-1, Math.min(1, c.v / 40));
-  c.x = Math.max(25, Math.min(YARD.w - 25, c.x + Math.sin(c.angle) * c.v * dt)); c.y = Math.max(30, Math.min(YARD.h - 30, c.y - Math.cos(c.angle) * c.v * dt));
-  const hit = pushOutTrailers(c); pushOutPile(c);
+  c.x = Math.max(WATER_YARD.x0, Math.min(WATER_YARD.x1, c.x + Math.sin(c.angle) * c.v * dt)); c.y = Math.max(WATER_YARD.y0, Math.min(WATER_YARD.y1, c.y - Math.cos(c.angle) * c.v * dt));
+  const hit = pushOutTrailersCart(c); pushOutPile(c);
   for (const a of [ai, ai2]) { const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy); if (d < 56 && d > 0) { c.x += dx / d * (56 - d); c.y += dy / d * (56 - d); if (Math.abs(c.v) > 25) { wGame.hits++; shake = .2; flash('Bumped a loader!'); } c.v *= .3; } }
   if (hit >= 0 && Math.abs(c.v) > 25) { wGame.hits++; shake = .2; flash(`Bumped trailer ${hit + 1}!`); c.v *= .3; }
   if (c.spray && c.tank > 0) { c.tank = Math.max(0, c.tank - dt / 38); waterDown(c.x - Math.sin(c.angle) * 40, c.y + Math.cos(c.angle) * 40, dt); if (!c.tank) { c.spray = false; sup('Tank is empty. Back to the standpipe to fill up.'); } }
@@ -6264,9 +6274,10 @@ function drawWaterEnd() {
 function drawYard() {
   const me = state === 'water' ? cart : ldr;
   if (chaseView) drawYardChase(); else {
-  const camX0 = Math.max(-170, Math.min(YARD.w - W, me.x - W / 2)), camY0 = Math.max(0, Math.min(YARD.h - H, me.y - 400));
+  const YW = state === 'water' ? WATER_YARD.x1 + 25 : YARD.w, YH = state === 'water' ? WATER_YARD.y1 + 30 : YARD.h;
+  const camX0 = Math.max(-170, Math.min(YW - W, me.x - W / 2)), camY0 = Math.max(0, Math.min(YH - H, me.y - 400));
   ctx.save(); ctx.translate(-camX0, -camY0);
-  rect(0, 0, YARD.w, YARD.h, '#a74626');
+  rect(0, 0, YW, YH, '#a74626');
   for (let i = 0; i < 90; i++) rect((i * 97) % YARD.w, (i * 61) % YARD.h, 6, 6, '#85371f');
   romDraw2DGround();
   const pcx = PILE.x + PILE.w / 2, pcy = PILE.y + PILE.h / 2;
