@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Camp layout editor</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #1a222b; color: #e8edf2; font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header, footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; background: #111821; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; color: #ff7a1a; letter-spacing: .5px; }
+  header .sp { flex: 1; }
+  #status { font-size: 12px; color: #9fb0bf; }
+  #wrap { flex: 1; position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  button { font: inherit; font-size: 13px; color: #fff; background: #26313d; border: 1px solid #3c4a58; border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #304050; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: #ff7a1a; border-color: #ffb27a; }
+  #info { flex: 1; min-width: 200px; font-size: 13px; }
+  #info b { color: #ffe568; }
+  .warn { color: #ff8a80; }
+  #modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #modal.on { display: flex; }
+  #modal .box { background: #18212b; border: 1px solid #3c4a58; border-radius: 10px; padding: 16px; width: min(560px, 100%); }
+  #modal h2 { margin: 0 0 6px; font-size: 16px; color: #ff7a1a; }
+  #modal p { margin: 0 0 10px; color: #b9c6d2; font-size: 13px; }
+  #modal textarea { width: 100%; height: 160px; background: #0d131a; color: #cfe; border: 1px solid #3c4a58; border-radius: 6px; font: 12px/1.4 ui-monospace, Menlo, monospace; padding: 8px; }
+  #modal .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  #help { position: absolute; left: 10px; bottom: 10px; font-size: 11px; color: #c8d2dc; background: rgba(10,16,24,.7); padding: 5px 8px; border-radius: 6px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>CAMP LAYOUT EDITOR</h1>
+    <span id="status"></span>
+    <span class="sp"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="zout" title="Zoom out (-)">−</button>
+    <button id="zin" title="Zoom in (+)">+</button>
+    <button id="fit" title="Fit the whole camp (0)">Fit</button>
+  </header>
+  <div id="wrap"><canvas id="cv"></canvas><div id="help"></div></div>
+  <footer>
+    <div id="info"></div>
+    <button id="reset" title="Put the selected building back where it is in the live game (R)">Reset selected</button>
+    <button id="revert" title="Throw away all edits and start again from the live layout">Revert to live</button>
+    <button id="orig" title="Put every building back where it was originally">Original layout</button>
+    <button id="load">Paste layout…</button>
+    <button id="export" class="primary">Export layout</button>
+  </footer>
+</div>
+<div id="modal"><div class="box">
+  <h2 id="mt"></h2><p id="mp"></p>
+  <textarea id="mx" spellcheck="false"></textarea>
+  <div class="row"><button id="mcancel">Close</button><button id="mok" class="primary"></button></div>
+</div></div>
+<script>
+// Camp data is baked in by tools/build-camp-editor.js from the game itself (footprints in world units, original positions).
+const D = {"x0":-200,"x1":1230,"h":1800,"fixed":[[24,270,12,1190,"#d4a58c"],[219,270,12,1190,"#d4a58c"],[414,270,12,1190,"#d4a58c"],[611,270,12,480,"#d4a58c"],[-150,430,780,10,"#d4a58c"],[-150,600,780,10,"#d4a58c"],[-150,770,780,10,"#d4a58c"],[-150,940,780,10,"#d4a58c"],[-150,1110,780,10,"#d4a58c"],[-150,1280,780,10,"#d4a58c"],[-150,1450,780,10,"#d4a58c"],[540,1450,10,280,"#d4a58c"],[1215,950,15,60,"#8f7a5e"],[983,1135,30,627,"#b9845a"],[-400,1728,1413,34,"#b9845a"],[892,1182,91,88,"#c9b59a"],[624,760,12,225,"#3b2c22"],[883,830,10,300,"#3b2c22"],[540,1774,120,26,"#f2f2f2"]],"groups":[{"id":"office","name":"Schedule office","label":"Schedule office","x":638,"y":950,"w":64,"h":45,"shapes":[[638,950,64,45,"#d2cfc6"],[638,950,64,6,"#1d5fb4"]]},{"id":"shop","name":"Shop & reception","label":"Shop & reception","x":655,"y":1090,"w":70,"h":45,"shapes":[[655,1090,70,45,"#d2cfc6"],[655,1090,70,6,"#c62828"]]},{"id":"gym","name":"Gym","label":"Gym","x":640,"y":862,"w":112,"h":52,"shapes":[[640,862,112,52,"#d2cfc6"],[640,862,112,6,"#3a3f44"]]},{"id":"kitchen","name":"Dining room","label":"Dining room","x":785,"y":880,"w":95,"h":200,"shapes":[[785,880,95,200,"#d2cfc6"],[785,880,95,6,"#6f7d3c"]]},{"id":"mess","name":"Wet mess","label":"Wet mess","x":755,"y":1100,"w":120,"h":190,"shapes":[[755,1100,120,190,"#bdb6a6"],[755,1100,120,4,"#2f6f3f"],[772,1132,20,20,"#a06a3e"],[838,1132,20,20,"#a06a3e"],[772,1252,20,20,"#a06a3e"],[838,1252,20,20,"#a06a3e"],[807,1171,16,64,"#a06a3e"]]},{"id":"cont0","name":"Container","label":"Container","x":715,"y":927,"w":60,"h":22,"shapes":[[715,927,60,22,"#d2cfc6"],[715,927,60,6,"#d8d0b4"]]},{"id":"cont1","name":"Container","label":"Container","x":1120,"y":781,"w":60,"h":22,"shapes":[[1120,781,60,22,"#d2cfc6"],[1120,781,60,6,"#d8d0b4"]]},{"id":"cont2","name":"Container","label":"Container","x":1050,"y":781,"w":60,"h":22,"shapes":[[1050,781,60,22,"#d2cfc6"],[1050,781,60,6,"#d8d0b4"]]},{"id":"trailer","name":"Box trailer","label":"Box trailer","x":998,"y":787,"w":28,"h":18,"shapes":[[998,787,28,18,"#d2cfc6"],[998,787,28,6,"#4a4d50"]]},{"id":"court","name":"Basketball court","label":"Basketball court","x":775,"y":1305,"w":100,"h":195,"shapes":[[775,1305,100,195,"#8f7a5e"],[778,1318,94,174,"#7a4a3a"],[778,1404,94,2,"#fff"]]},{"id":"lawn","name":"Hub lawn","label":"Hub lawn","x":632,"y":990,"w":156,"h":106,"shapes":[[632,990,156,106,"#b4552f"],[640,998,140,90,"#5f9a3e"],[720,1026,4,4,"#fff"],[758,1060,4,4,"#fff"],[736,1041,12,10,"#8d9196"],[662,1032,16,16,"#4f7a3a"]]},{"id":"park","name":"Car park","label":"Car park","x":895,"y":815,"w":320,"h":320,"shapes":[[895,815,320,320,"#4b4e52"],[915,887,40,18,"#eef0f0"],[915,917,40,18,"#eef0f0"],[915,977,40,18,"#eef0f0"],[915,1037,40,18,"#eef0f0"],[915,1067,40,18,"#eef0f0"],[915,1097,40,18,"#eef0f0"],[1035,887,40,18,"#eef0f0"],[1035,917,40,18,"#eef0f0"],[1035,977,40,18,"#eef0f0"],[1035,1007,40,18,"#eef0f0"],[1035,1037,40,18,"#eef0f0"],[1035,1067,40,18,"#eef0f0"],[1150,827,40,18,"#eef0f0"],[1150,857,40,18,"#eef0f0"],[1150,887,40,18,"#eef0f0"],[1150,917,40,18,"#eef0f0"],[1150,947,40,18,"#eef0f0"],[1150,977,40,18,"#eef0f0"],[1150,1007,40,18,"#eef0f0"],[1150,1037,40,18,"#eef0f0"],[1150,1067,40,18,"#eef0f0"],[905,854,60,24,"#f2d400"],[915,947,40,18,"#ffb347"]]},{"id":"pod0","name":"Rooms G01-G12","label":"G block","x":-135,"y":290,"w":135,"h":110,"shapes":[[-111,290,87,84,"#b4552f"],[-91,296,47,72,"#5f9a3e"],[-135,290,24,110,"#e4d9bb"],[-24,290,24,110,"#e4d9bb"],[-107,374,79,26,"#e4d9bb"]]},{"id":"pod1","name":"Rooms G13-G24","label":"G block","x":60,"y":290,"w":135,"h":110,"shapes":[[84,290,87,84,"#b4552f"],[104,296,47,72,"#5f9a3e"],[60,290,24,110,"#e4d9bb"],[171,290,24,110,"#e4d9bb"],[88,374,79,26,"#e4d9bb"]]},{"id":"pod2","name":"Rooms G25-G36","label":"G block","x":255,"y":290,"w":135,"h":110,"shapes":[[279,290,87,84,"#b4552f"],[299,296,47,72,"#5f9a3e"],[255,290,24,110,"#e4d9bb"],[366,290,24,110,"#e4d9bb"],[283,374,79,26,"#e4d9bb"]]},{"id":"pod3","name":"Rooms G37-G48","label":"G block","x":450,"y":290,"w":135,"h":110,"shapes":[[474,290,87,84,"#b4552f"],[494,296,47,72,"#5f9a3e"],[450,290,24,110,"#e4d9bb"],[561,290,24,110,"#e4d9bb"],[478,374,79,26,"#e4d9bb"]]},{"id":"pod4","name":"Rooms M01-M12","label":"M block","x":650,"y":290,"w":135,"h":110,"shapes":[[674,290,87,84,"#b4552f"],[694,296,47,72,"#5f9a3e"],[650,290,24,110,"#e4d9bb"],[761,290,24,110,"#e4d9bb"],[678,374,79,26,"#e4d9bb"]]},{"id":"pod5","name":"Rooms F01-F08","label":"F block","x":-135,"y":460,"w":135,"h":110,"shapes":[[-111,460,87,84,"#b4552f"],[-91,466,47,72,"#5f9a3e"],[-135,460,24,110,"#e4d9bb"],[-24,460,24,110,"#e4d9bb"],[-107,544,79,26,"#c9bd98"]]},{"id":"pod6","name":"Rooms F09-F20","label":"F block","x":60,"y":460,"w":135,"h":110,"shapes":[[84,460,87,84,"#b4552f"],[104,466,47,72,"#5f9a3e"],[60,460,24,110,"#e4d9bb"],[171,460,24,110,"#e4d9bb"],[88,544,79,26,"#e4d9bb"]]},{"id":"pod7","name":"Rooms F21-F28","label":"F block","x":255,"y":460,"w":135,"h":110,"shapes":[[279,460,87,84,"#b4552f"],[299,466,47,72,"#5f9a3e"],[255,460,24,110,"#e4d9bb"],[366,460,24,110,"#e4d9bb"],[283,544,79,26,"#c9bd98"]]},{"id":"pod8","name":"Rooms F29-F36","label":"F block","x":450,"y":460,"w":135,"h":110,"shapes":[[474,460,87,84,"#b4552f"],[494,466,47,72,"#5f9a3e"],[450,460,24,110,"#e4d9bb"],[561,460,24,110,"#e4d9bb"],[478,544,79,26,"#c9bd98"]]},{"id":"pod9","name":"Rooms M13-M24","label":"M block","x":650,"y":460,"w":135,"h":110,"shapes":[[674,460,87,84,"#b4552f"],[694,466,47,72,"#5f9a3e"],[650,460,24,110,"#e4d9bb"],[761,460,24,110,"#e4d9bb"],[678,544,79,26,"#e4d9bb"]]},{"id":"pod10","name":"Rooms A01-A12","label":"A block","x":-135,"y":630,"w":135,"h":110,"shapes":[[-111,630,87,84,"#b4552f"],[-91,636,47,72,"#5f9a3e"],[-135,630,24,110,"#e4d9bb"],[-24,630,24,110,"#e4d9bb"],[-107,714,79,26,"#e4d9bb"]]},{"id":"pod11","name":"Rooms A13-A24","label":"A block","x":60,"y":630,"w":135,"h":110,"shapes":[[84,630,87,84,"#b4552f"],[104,636,47,72,"#5f9a3e"],[60,630,24,110,"#e4d9bb"],[171,630,24,110,"#e4d9bb"],[88,714,79,26,"#e4d9bb"]]},{"id":"pod12","name":"Rooms A25-A36","label":"A block","x":255,"y":630,"w":135,"h":110,"shapes":[[279,630,87,84,"#b4552f"],[299,636,47,72,"#5f9a3e"],[255,630,24,110,"#e4d9bb"],[366,630,24,110,"#e4d9bb"],[283,714,79,26,"#e4d9bb"]]},{"id":"pod13","name":"Rooms A37-A48","label":"A block","x":450,"y":630,"w":135,"h":110,"shapes":[[474,630,87,84,"#b4552f"],[494,636,47,72,"#5f9a3e"],[450,630,24,110,"#e4d9bb"],[561,630,24,110,"#e4d9bb"],[478,714,79,26,"#e4d9bb"]]},{"id":"pod14","name":"Rooms M25-M36","label":"M block","x":650,"y":630,"w":135,"h":110,"shapes":[[674,630,87,84,"#b4552f"],[694,636,47,72,"#5f9a3e"],[650,630,24,110,"#e4d9bb"],[761,630,24,110,"#e4d9bb"],[678,714,79,26,"#e4d9bb"]]},{"id":"pod15","name":"Rooms B01-B12","label":"B block","x":-135,"y":800,"w":135,"h":110,"shapes":[[-111,800,87,84,"#b4552f"],[-91,806,47,72,"#5f9a3e"],[-135,800,24,110,"#e4d9bb"],[-24,800,24,110,"#e4d9bb"],[-107,884,79,26,"#e4d9bb"]]},{"id":"pod16","name":"Rooms B13-B20","label":"B block","x":60,"y":800,"w":135,"h":110,"shapes":[[84,800,87,84,"#b4552f"],[104,806,47,72,"#5f9a3e"],[60,800,24,110,"#e4d9bb"],[171,800,24,110,"#e4d9bb"],[88,884,79,26,"#c9bd98"]]},{"id":"pod17","name":"Rooms B21-B32","label":"B block","x":255,"y":800,"w":135,"h":110,"shapes":[[279,800,87,84,"#b4552f"],[299,806,47,72,"#5f9a3e"],[255,800,24,110,"#e4d9bb"],[366,800,24,110,"#e4d9bb"],[283,884,79,26,"#e4d9bb"]]},{"id":"pod18","name":"Rooms B33-B40","label":"B block","x":450,"y":800,"w":135,"h":110,"shapes":[[474,800,87,84,"#b4552f"],[494,806,47,72,"#5f9a3e"],[450,800,24,110,"#e4d9bb"],[561,800,24,110,"#e4d9bb"],[478,884,79,26,"#c9bd98"]]},{"id":"pod19","name":"Rooms C01-C12","label":"C block","x":-135,"y":970,"w":135,"h":110,"shapes":[[-111,970,87,84,"#b4552f"],[-91,976,47,72,"#5f9a3e"],[-135,970,24,110,"#e4d9bb"],[-24,970,24,110,"#e4d9bb"],[-107,1054,79,26,"#e4d9bb"]]},{"id":"pod20","name":"Rooms C13-C24","label":"C block","x":60,"y":970,"w":135,"h":110,"shapes":[[84,970,87,84,"#b4552f"],[104,976,47,72,"#5f9a3e"],[60,970,24,110,"#e4d9bb"],[171,970,24,110,"#e4d9bb"],[88,1054,79,26,"#e4d9bb"]]},{"id":"pod21","name":"Rooms C25-C32","label":"C block","x":255,"y":970,"w":135,"h":110,"shapes":[[279,970,87,84,"#b4552f"],[299,976,47,72,"#5f9a3e"],[255,970,24,110,"#e4d9bb"],[366,970,24,110,"#e4d9bb"],[283,1054,79,26,"#c9bd98"]]},{"id":"pod22","name":"Rooms C33-C44","label":"C block","x":450,"y":970,"w":135,"h":110,"shapes":[[474,970,87,84,"#b4552f"],[494,976,47,72,"#5f9a3e"],[450,970,24,110,"#e4d9bb"],[561,970,24,110,"#e4d9bb"],[478,1054,79,26,"#e4d9bb"]]},{"id":"pod23","name":"Rooms D01-D12","label":"D block","x":-135,"y":1140,"w":135,"h":110,"shapes":[[-111,1140,87,84,"#b4552f"],[-91,1146,47,72,"#5f9a3e"],[-135,1140,24,110,"#e4d9bb"],[-24,1140,24,110,"#e4d9bb"],[-107,1224,79,26,"#e4d9bb"]]},{"id":"pod24","name":"Rooms D13-D24","label":"D block","x":60,"y":1140,"w":135,"h":110,"shapes":[[84,1140,87,84,"#b4552f"],[104,1146,47,72,"#5f9a3e"],[60,1140,24,110,"#e4d9bb"],[171,1140,24,110,"#e4d9bb"],[88,1224,79,26,"#e4d9bb"]]},{"id":"pod25","name":"Rooms D25-D36","label":"D block","x":255,"y":1140,"w":135,"h":110,"shapes":[[279,1140,87,84,"#b4552f"],[299,1146,47,72,"#5f9a3e"],[255,1140,24,110,"#e4d9bb"],[366,1140,24,110,"#e4d9bb"],[283,1224,79,26,"#e4d9bb"]]},{"id":"pod26","name":"Rooms D37-D48","label":"D block","x":450,"y":1140,"w":135,"h":110,"shapes":[[474,1140,87,84,"#b4552f"],[494,1146,47,72,"#5f9a3e"],[450,1140,24,110,"#e4d9bb"],[561,1140,24,110,"#e4d9bb"],[478,1224,79,26,"#e4d9bb"]]},{"id":"pod27","name":"Rooms E01-E12","label":"E block","x":-135,"y":1310,"w":135,"h":110,"shapes":[[-111,1310,87,84,"#b4552f"],[-91,1316,47,72,"#5f9a3e"],[-135,1310,24,110,"#e4d9bb"],[-24,1310,24,110,"#e4d9bb"],[-107,1394,79,26,"#e4d9bb"]]},{"id":"pod28","name":"Rooms E13-E20","label":"E block","x":60,"y":1310,"w":135,"h":110,"shapes":[[84,1310,87,84,"#b4552f"],[104,1316,47,72,"#5f9a3e"],[60,1310,24,110,"#e4d9bb"],[171,1310,24,110,"#e4d9bb"],[88,1394,79,26,"#c9bd98"]]},{"id":"pod29","name":"Rooms E21-E32","label":"E block","x":255,"y":1310,"w":135,"h":110,"shapes":[[279,1310,87,84,"#b4552f"],[299,1316,47,72,"#5f9a3e"],[255,1310,24,110,"#e4d9bb"],[366,1310,24,110,"#e4d9bb"],[283,1394,79,26,"#e4d9bb"]]},{"id":"pod30","name":"Rooms E33-E44","label":"E block","x":450,"y":1310,"w":135,"h":110,"shapes":[[474,1310,87,84,"#b4552f"],[494,1316,47,72,"#5f9a3e"],[450,1310,24,110,"#e4d9bb"],[561,1310,24,110,"#e4d9bb"],[478,1394,79,26,"#e4d9bb"]]}],"layout":{}};
+const SNAP = 5, DRAFT_KEY = 'oreCampEditorDraft';
+const LIVE = D.layout || {};
+const clone = o => JSON.parse(JSON.stringify(o));
+const clean = o => { const r = {}; for (const k of Object.keys(o).sort()) if (o[k] && (o[k][0] || o[k][1])) r[k] = [o[k][0], o[k][1]]; return r; };
+let lay = clone(LIVE);
+try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.base === JSON.stringify(clean(LIVE))) lay = d.lay; } catch (e) {}
+const undo = [];
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), $ = id => document.getElementById(id);
+let view = { s: 1, cx: 0, cy: 0 }, sel = null, drag = null, pan = null, pinch = null, cw = 0, ch = 0, dpr = 1;
+const touches = new Map();
+
+const off = g => lay[g.id] || [0, 0];
+const rectOf = g => { const [ox, oy] = off(g); return [g.x + ox, g.y + oy, g.w, g.h]; };
+const overlap = (a, b, i = 4) => a[0] + i < b[0] + b[2] - i && b[0] + i < a[0] + a[2] - i && a[1] + i < b[1] + b[3] - i && b[1] + i < a[1] + a[3] - i;
+const clashes = g => { const r = rectOf(g); return D.groups.some(o => o !== g && overlap(r, rectOf(o))); };
+const toScr = (x, y) => [cw / 2 + (x - view.cx) * view.s, ch / 2 + (y - view.cy) * view.s];
+const toWorld = (sx, sy) => [view.cx + (sx - cw / 2) / view.s, view.cy + (sy - ch / 2) / view.s];
+function setOff(g, dx, dy) {
+  dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP;
+  dx = Math.max(D.x0 + 10 - g.x, Math.min(D.x1 - 10 - g.x - g.w, dx)); dy = Math.max(10 - g.y, Math.min(D.h - 10 - g.y - g.h, dy));
+  if (dx || dy) lay[g.id] = [dx, dy]; else delete lay[g.id];
+}
+function remember() { undo.push(JSON.stringify(lay)); if (undo.length > 200) undo.shift(); }
+function save() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ base: JSON.stringify(clean(LIVE)), lay: clean(lay) })); } catch (e) {} ui(); draw(); }
+function fit() { const W = D.x1 - D.x0 + 60, H = D.h + 60; view.s = Math.min(cw / W, ch / H); view.cx = (D.x0 + D.x1) / 2; view.cy = D.h / 2; draw(); }
+function zoom(k, sx = cw / 2, sy = ch / 2) {
+  const [wx, wy] = toWorld(sx, sy), s0 = Math.min(cw / (D.x1 - D.x0 + 60), ch / (D.h + 60));
+  view.s = Math.max(s0 * .8, Math.min(s0 * 10, view.s * k)); const [nx, ny] = toWorld(sx, sy); view.cx += wx - nx; view.cy += wy - ny; draw();
+}
+function hit(x, y) {   // the smallest group under the point wins, so a container next to a big block can still be picked
+  let best = null; const pad = 4 / view.s;
+  for (const g of D.groups) { const [gx, gy, gw, gh] = rectOf(g); if (x > gx - pad && x < gx + gw + pad && y > gy - pad && y < gy + gh + pad && (!best || gw * gh < best.w * best.h)) best = g; }
+  return best;
+}
+function resize() {
+  const r = $('wrap').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+}
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#7d6446'; ctx.fillRect(0, 0, cw, ch);
+  const [fx, fy] = toScr(D.x0, 0); ctx.fillStyle = '#b99a6e'; ctx.fillRect(fx, fy, (D.x1 - D.x0) * view.s, D.h * view.s);
+  ctx.strokeStyle = 'rgba(60,35,20,.8)'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(fx, fy, (D.x1 - D.x0) * view.s, D.h * view.s); ctx.setLineDash([]);
+  const R = ([x, y, w, h, c], ox = 0, oy = 0) => { const [sx, sy] = toScr(x + ox, y + oy); ctx.fillStyle = c; ctx.fillRect(sx, sy, w * view.s, h * view.s); };
+  for (const s of D.fixed) R(s);
+  const order = [...D.groups].sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const g of order) { const [ox, oy] = off(g); for (const s of g.shapes) R(s, ox, oy); }
+  for (const g of order) {   // outlines and labels on top
+    const [ox, oy] = off(g), live = LIVE[g.id] || [0, 0], [gx, gy] = toScr(g.x + ox, g.y + oy), gw = g.w * view.s, gh = g.h * view.s, c = clashes(g);
+    if (ox !== live[0] || oy !== live[1]) {   // ghost where it stands in the live game
+      const [lx, ly] = toScr(g.x + live[0], g.y + live[1]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(lx, ly, gw, gh); ctx.setLineDash([]);
+    }
+    if (c || sel === g || ox !== live[0] || oy !== live[1]) { ctx.strokeStyle = c ? '#ff3b30' : sel === g ? '#ffe040' : 'rgba(255,224,64,.7)'; ctx.lineWidth = sel === g ? 3 : c ? 2 : 1.2; ctx.strokeRect(gx - 1, gy - 1, gw + 2, gh + 2); }
+    const fs = Math.max(9, Math.min(14, 4 + view.s * 14));
+    ctx.font = `600 ${fs}px system-ui, sans-serif`; const tw = ctx.measureText(g.label).width;
+    if (tw < gw + 24 && gh > fs) { ctx.fillStyle = 'rgba(10,16,24,.62)'; ctx.fillRect(gx + gw / 2 - tw / 2 - 3, gy + gh / 2 - fs * .7, tw + 6, fs * 1.4); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(g.label, gx + gw / 2, gy + gh / 2 + .5); }
+  }
+}
+function ui() {
+  const now = clean(lay), live = clean(LIVE), changed = D.groups.filter(g => JSON.stringify(now[g.id] || [0, 0]) !== JSON.stringify(live[g.id] || [0, 0])).length;
+  $('status').textContent = changed ? `${changed} building${changed > 1 ? 's' : ''} changed from the live game` : 'Matches the live game';
+  const n = D.groups.filter(clashes).length;
+  if (sel) { const [ox, oy] = off(sel), l = LIVE[sel.id] || [0, 0]; $('info').innerHTML = `<b>${sel.name}</b> &nbsp; offset ${ox}, ${oy} from original${ox !== l[0] || oy !== l[1] ? ` (live: ${l[0]}, ${l[1]})` : ''}${clashes(sel) ? ' &nbsp;<span class="warn">⚠ overlapping</span>' : ''}`; }
+  else $('info').innerHTML = n ? `<span class="warn">⚠ ${n} buildings overlap (red)</span>` : 'Click or tap a building to select it, then drag it.';
+  $('undo').disabled = !undo.length; $('reset').disabled = !sel || JSON.stringify(off(sel)) === JSON.stringify(LIVE[sel.id] || [0, 0]);
+  $('revert').disabled = !changed; $('orig').disabled = !Object.keys(now).length;
+}
+const P = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); const p = P(e); touches.set(e.pointerId, p);
+  if (touches.size === 2) {   // pinch to zoom: drop any drag
+    if (drag && drag.moved) { lay = JSON.parse(undo.pop()); } drag = null; pan = null;
+    const [a, b] = [...touches.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; draw(); return;
+  }
+  const [wx, wy] = toWorld(...p), g = hit(wx, wy);
+  if (g) { sel = g; const [ox, oy] = off(g); remember(); drag = { id: e.pointerId, g, wx, wy, ox, oy, moved: false }; cv.classList.add('dragging'); }
+  else { sel = null; pan = { id: e.pointerId, p, cx: view.cx, cy: view.cy }; }
+  ui(); draw();
+});
+cv.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return; const p = P(e); touches.set(e.pointerId, p);
+  if (pinch && touches.size === 2) { const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoom(pinch.s * d / pinch.d / view.s, pinch.m[0], pinch.m[1]); return; }
+  if (drag && drag.id === e.pointerId) { const [wx, wy] = toWorld(...p); setOff(drag.g, drag.ox + wx - drag.wx, drag.oy + wy - drag.wy); drag.moved = true; ui(); draw(); }
+  else if (pan && pan.id === e.pointerId) { view.cx = pan.cx - (p[0] - pan.p[0]) / view.s; view.cy = pan.cy - (p[1] - pan.p[1]) / view.s; draw(); }
+});
+const end = e => {
+  touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
+  if (drag && drag.id === e.pointerId) { if (!drag.moved || JSON.stringify(off(drag.g)) === JSON.stringify([drag.ox, drag.oy])) undo.pop(); drag = null; cv.classList.remove('dragging'); save(); }
+  if (pan && pan.id === e.pointerId) pan = null;
+};
+cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), ...P(e)); }, { passive: false });
+addEventListener('keydown', e => {
+  if ($('modal').classList.contains('on')) { if (e.key === 'Escape') closeModal(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+  if (e.key === '+' || e.key === '=') return zoom(1.3); if (e.key === '-') return zoom(1 / 1.3); if (e.key === '0') return fit();
+  if (e.key === 'Escape') { sel = null; ui(); draw(); return; }
+  if (e.key === 'Tab') { e.preventDefault(); const i = sel ? D.groups.indexOf(sel) : -1; sel = D.groups[(i + (e.shiftKey ? D.groups.length - 1 : 1)) % D.groups.length]; ui(); draw(); return; }
+  const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (mv && sel) { e.preventDefault(); const st = e.shiftKey ? 25 : SNAP, [ox, oy] = off(sel); remember(); setOff(sel, ox + mv[0] * st, oy + mv[1] * st); save(); return; }
+  if ((e.key === 'r' || e.key === 'R') && sel) resetSel();
+});
+function doUndo() { if (!undo.length) return; lay = JSON.parse(undo.pop()); save(); }
+function resetSel() { if (!sel) return; remember(); const l = LIVE[sel.id]; if (l) lay[sel.id] = [...l]; else delete lay[sel.id]; save(); }
+let modalOk = null;
+function openModal(title, text, value, okLabel, ok, readonly) {
+  $('mt').textContent = title; $('mp').textContent = text; $('mx').value = value; $('mx').readOnly = !!readonly; $('mok').textContent = okLabel; modalOk = ok;
+  $('modal').classList.add('on'); setTimeout(() => { $('mx').focus(); $('mx').select(); });
+}
+function closeModal() { $('modal').classList.remove('on'); }
+$('mcancel').onclick = closeModal;
+$('mok').onclick = () => { if (modalOk) modalOk(); };
+$('undo').onclick = doUndo; $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit; $('reset').onclick = resetSel;
+$('revert').onclick = () => { if (confirm('Throw away all your edits and go back to the live layout?')) { remember(); lay = clone(LIVE); save(); } };
+$('orig').onclick = () => { if (confirm('Put every building back where it was originally?')) { remember(); lay = {}; save(); } };
+$('export').onclick = () => {
+  const json = JSON.stringify(clean(lay)), n = D.groups.filter(clashes).length;
+  openModal('Export layout', (n ? `Heads up: ${n} buildings overlap. ` : '') + 'Copy this and hand it over to go live (or run: node tools/set-camp-layout.js layout.json, commit index.html, merge to main).', json, 'Copy',
+    async () => { try { await navigator.clipboard.writeText(json); $('mok').textContent = 'Copied ✓'; } catch (e) { $('mx').select(); document.execCommand('copy'); $('mok').textContent = 'Copied ✓'; } }, true);
+};
+$('load').onclick = () => openModal('Paste a layout', 'Paste a layout exported from this editor. It replaces what is on the map (you can undo).', '', 'Load', () => {
+  try { const o = JSON.parse($('mx').value || '{}'); const ids = new Set(D.groups.map(g => g.id));
+    for (const [k, v] of Object.entries(o)) if (!ids.has(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) throw new Error('unknown or bad entry: ' + k);
+    remember(); lay = clean(o); closeModal(); save(); } catch (e) { $('mp').textContent = 'That is not a valid layout: ' + e.message; }
+});
+$('help').textContent = matchMedia('(pointer: coarse)').matches ? 'Drag buildings · drag ground to pan · pinch to zoom' : 'Drag buildings · drag ground to pan · wheel to zoom · arrows nudge (Shift ×5) · Tab next · R reset · Ctrl+Z undo';
+addEventListener('resize', () => { resize(); draw(); });
+resize(); fit(); ui();
+</script>
+</body>
+</html>

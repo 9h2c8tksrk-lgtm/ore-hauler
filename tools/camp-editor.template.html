@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Camp layout editor</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #1a222b; color: #e8edf2; font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header, footer { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; background: #111821; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; color: #ff7a1a; letter-spacing: .5px; }
+  header .sp { flex: 1; }
+  #status { font-size: 12px; color: #9fb0bf; }
+  #wrap { flex: 1; position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  button { font: inherit; font-size: 13px; color: #fff; background: #26313d; border: 1px solid #3c4a58; border-radius: 7px; padding: 6px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #304050; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: #ff7a1a; border-color: #ffb27a; }
+  #info { flex: 1; min-width: 200px; font-size: 13px; }
+  #info b { color: #ffe568; }
+  .warn { color: #ff8a80; }
+  #modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 16px; }
+  #modal.on { display: flex; }
+  #modal .box { background: #18212b; border: 1px solid #3c4a58; border-radius: 10px; padding: 16px; width: min(560px, 100%); }
+  #modal h2 { margin: 0 0 6px; font-size: 16px; color: #ff7a1a; }
+  #modal p { margin: 0 0 10px; color: #b9c6d2; font-size: 13px; }
+  #modal textarea { width: 100%; height: 160px; background: #0d131a; color: #cfe; border: 1px solid #3c4a58; border-radius: 6px; font: 12px/1.4 ui-monospace, Menlo, monospace; padding: 8px; }
+  #modal .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+  #help { position: absolute; left: 10px; bottom: 10px; font-size: 11px; color: #c8d2dc; background: rgba(10,16,24,.7); padding: 5px 8px; border-radius: 6px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>CAMP LAYOUT EDITOR</h1>
+    <span id="status"></span>
+    <span class="sp"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="zout" title="Zoom out (-)">−</button>
+    <button id="zin" title="Zoom in (+)">+</button>
+    <button id="fit" title="Fit the whole camp (0)">Fit</button>
+  </header>
+  <div id="wrap"><canvas id="cv"></canvas><div id="help"></div></div>
+  <footer>
+    <div id="info"></div>
+    <button id="reset" title="Put the selected building back where it is in the live game (R)">Reset selected</button>
+    <button id="revert" title="Throw away all edits and start again from the live layout">Revert to live</button>
+    <button id="orig" title="Put every building back where it was originally">Original layout</button>
+    <button id="load">Paste layout…</button>
+    <button id="export" class="primary">Export layout</button>
+  </footer>
+</div>
+<div id="modal"><div class="box">
+  <h2 id="mt"></h2><p id="mp"></p>
+  <textarea id="mx" spellcheck="false"></textarea>
+  <div class="row"><button id="mcancel">Close</button><button id="mok" class="primary"></button></div>
+</div></div>
+<script>
+// Camp data is baked in by tools/build-camp-editor.js from the game itself (footprints in world units, original positions).
+const D = /*__CAMP_DATA__*/null;
+const SNAP = 5, DRAFT_KEY = 'oreCampEditorDraft';
+const LIVE = D.layout || {};
+const clone = o => JSON.parse(JSON.stringify(o));
+const clean = o => { const r = {}; for (const k of Object.keys(o).sort()) if (o[k] && (o[k][0] || o[k][1])) r[k] = [o[k][0], o[k][1]]; return r; };
+let lay = clone(LIVE);
+try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.base === JSON.stringify(clean(LIVE))) lay = d.lay; } catch (e) {}
+const undo = [];
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), $ = id => document.getElementById(id);
+let view = { s: 1, cx: 0, cy: 0 }, sel = null, drag = null, pan = null, pinch = null, cw = 0, ch = 0, dpr = 1;
+const touches = new Map();
+
+const off = g => lay[g.id] || [0, 0];
+const rectOf = g => { const [ox, oy] = off(g); return [g.x + ox, g.y + oy, g.w, g.h]; };
+const overlap = (a, b, i = 4) => a[0] + i < b[0] + b[2] - i && b[0] + i < a[0] + a[2] - i && a[1] + i < b[1] + b[3] - i && b[1] + i < a[1] + a[3] - i;
+const clashes = g => { const r = rectOf(g); return D.groups.some(o => o !== g && overlap(r, rectOf(o))); };
+const toScr = (x, y) => [cw / 2 + (x - view.cx) * view.s, ch / 2 + (y - view.cy) * view.s];
+const toWorld = (sx, sy) => [view.cx + (sx - cw / 2) / view.s, view.cy + (sy - ch / 2) / view.s];
+function setOff(g, dx, dy) {
+  dx = Math.round(dx / SNAP) * SNAP; dy = Math.round(dy / SNAP) * SNAP;
+  dx = Math.max(D.x0 + 10 - g.x, Math.min(D.x1 - 10 - g.x - g.w, dx)); dy = Math.max(10 - g.y, Math.min(D.h - 10 - g.y - g.h, dy));
+  if (dx || dy) lay[g.id] = [dx, dy]; else delete lay[g.id];
+}
+function remember() { undo.push(JSON.stringify(lay)); if (undo.length > 200) undo.shift(); }
+function save() { try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ base: JSON.stringify(clean(LIVE)), lay: clean(lay) })); } catch (e) {} ui(); draw(); }
+function fit() { const W = D.x1 - D.x0 + 60, H = D.h + 60; view.s = Math.min(cw / W, ch / H); view.cx = (D.x0 + D.x1) / 2; view.cy = D.h / 2; draw(); }
+function zoom(k, sx = cw / 2, sy = ch / 2) {
+  const [wx, wy] = toWorld(sx, sy), s0 = Math.min(cw / (D.x1 - D.x0 + 60), ch / (D.h + 60));
+  view.s = Math.max(s0 * .8, Math.min(s0 * 10, view.s * k)); const [nx, ny] = toWorld(sx, sy); view.cx += wx - nx; view.cy += wy - ny; draw();
+}
+function hit(x, y) {   // the smallest group under the point wins, so a container next to a big block can still be picked
+  let best = null; const pad = 4 / view.s;
+  for (const g of D.groups) { const [gx, gy, gw, gh] = rectOf(g); if (x > gx - pad && x < gx + gw + pad && y > gy - pad && y < gy + gh + pad && (!best || gw * gh < best.w * best.h)) best = g; }
+  return best;
+}
+function resize() {
+  const r = $('wrap').getBoundingClientRect(); dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+}
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#7d6446'; ctx.fillRect(0, 0, cw, ch);
+  const [fx, fy] = toScr(D.x0, 0); ctx.fillStyle = '#b99a6e'; ctx.fillRect(fx, fy, (D.x1 - D.x0) * view.s, D.h * view.s);
+  ctx.strokeStyle = 'rgba(60,35,20,.8)'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(fx, fy, (D.x1 - D.x0) * view.s, D.h * view.s); ctx.setLineDash([]);
+  const R = ([x, y, w, h, c], ox = 0, oy = 0) => { const [sx, sy] = toScr(x + ox, y + oy); ctx.fillStyle = c; ctx.fillRect(sx, sy, w * view.s, h * view.s); };
+  for (const s of D.fixed) R(s);
+  const order = [...D.groups].sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const g of order) { const [ox, oy] = off(g); for (const s of g.shapes) R(s, ox, oy); }
+  for (const g of order) {   // outlines and labels on top
+    const [ox, oy] = off(g), live = LIVE[g.id] || [0, 0], [gx, gy] = toScr(g.x + ox, g.y + oy), gw = g.w * view.s, gh = g.h * view.s, c = clashes(g);
+    if (ox !== live[0] || oy !== live[1]) {   // ghost where it stands in the live game
+      const [lx, ly] = toScr(g.x + live[0], g.y + live[1]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(lx, ly, gw, gh); ctx.setLineDash([]);
+    }
+    if (c || sel === g || ox !== live[0] || oy !== live[1]) { ctx.strokeStyle = c ? '#ff3b30' : sel === g ? '#ffe040' : 'rgba(255,224,64,.7)'; ctx.lineWidth = sel === g ? 3 : c ? 2 : 1.2; ctx.strokeRect(gx - 1, gy - 1, gw + 2, gh + 2); }
+    const fs = Math.max(9, Math.min(14, 4 + view.s * 14));
+    ctx.font = `600 ${fs}px system-ui, sans-serif`; const tw = ctx.measureText(g.label).width;
+    if (tw < gw + 24 && gh > fs) { ctx.fillStyle = 'rgba(10,16,24,.62)'; ctx.fillRect(gx + gw / 2 - tw / 2 - 3, gy + gh / 2 - fs * .7, tw + 6, fs * 1.4); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(g.label, gx + gw / 2, gy + gh / 2 + .5); }
+  }
+}
+function ui() {
+  const now = clean(lay), live = clean(LIVE), changed = D.groups.filter(g => JSON.stringify(now[g.id] || [0, 0]) !== JSON.stringify(live[g.id] || [0, 0])).length;
+  $('status').textContent = changed ? `${changed} building${changed > 1 ? 's' : ''} changed from the live game` : 'Matches the live game';
+  const n = D.groups.filter(clashes).length;
+  if (sel) { const [ox, oy] = off(sel), l = LIVE[sel.id] || [0, 0]; $('info').innerHTML = `<b>${sel.name}</b> &nbsp; offset ${ox}, ${oy} from original${ox !== l[0] || oy !== l[1] ? ` (live: ${l[0]}, ${l[1]})` : ''}${clashes(sel) ? ' &nbsp;<span class="warn">⚠ overlapping</span>' : ''}`; }
+  else $('info').innerHTML = n ? `<span class="warn">⚠ ${n} buildings overlap (red)</span>` : 'Click or tap a building to select it, then drag it.';
+  $('undo').disabled = !undo.length; $('reset').disabled = !sel || JSON.stringify(off(sel)) === JSON.stringify(LIVE[sel.id] || [0, 0]);
+  $('revert').disabled = !changed; $('orig').disabled = !Object.keys(now).length;
+}
+const P = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId); const p = P(e); touches.set(e.pointerId, p);
+  if (touches.size === 2) {   // pinch to zoom: drop any drag
+    if (drag && drag.moved) { lay = JSON.parse(undo.pop()); } drag = null; pan = null;
+    const [a, b] = [...touches.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: view.s, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; draw(); return;
+  }
+  const [wx, wy] = toWorld(...p), g = hit(wx, wy);
+  if (g) { sel = g; const [ox, oy] = off(g); remember(); drag = { id: e.pointerId, g, wx, wy, ox, oy, moved: false }; cv.classList.add('dragging'); }
+  else { sel = null; pan = { id: e.pointerId, p, cx: view.cx, cy: view.cy }; }
+  ui(); draw();
+});
+cv.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return; const p = P(e); touches.set(e.pointerId, p);
+  if (pinch && touches.size === 2) { const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoom(pinch.s * d / pinch.d / view.s, pinch.m[0], pinch.m[1]); return; }
+  if (drag && drag.id === e.pointerId) { const [wx, wy] = toWorld(...p); setOff(drag.g, drag.ox + wx - drag.wx, drag.oy + wy - drag.wy); drag.moved = true; ui(); draw(); }
+  else if (pan && pan.id === e.pointerId) { view.cx = pan.cx - (p[0] - pan.p[0]) / view.s; view.cy = pan.cy - (p[1] - pan.p[1]) / view.s; draw(); }
+});
+const end = e => {
+  touches.delete(e.pointerId); if (touches.size < 2) pinch = null;
+  if (drag && drag.id === e.pointerId) { if (!drag.moved || JSON.stringify(off(drag.g)) === JSON.stringify([drag.ox, drag.oy])) undo.pop(); drag = null; cv.classList.remove('dragging'); save(); }
+  if (pan && pan.id === e.pointerId) pan = null;
+};
+cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), ...P(e)); }, { passive: false });
+addEventListener('keydown', e => {
+  if ($('modal').classList.contains('on')) { if (e.key === 'Escape') closeModal(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+  if (e.key === '+' || e.key === '=') return zoom(1.3); if (e.key === '-') return zoom(1 / 1.3); if (e.key === '0') return fit();
+  if (e.key === 'Escape') { sel = null; ui(); draw(); return; }
+  if (e.key === 'Tab') { e.preventDefault(); const i = sel ? D.groups.indexOf(sel) : -1; sel = D.groups[(i + (e.shiftKey ? D.groups.length - 1 : 1)) % D.groups.length]; ui(); draw(); return; }
+  const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (mv && sel) { e.preventDefault(); const st = e.shiftKey ? 25 : SNAP, [ox, oy] = off(sel); remember(); setOff(sel, ox + mv[0] * st, oy + mv[1] * st); save(); return; }
+  if ((e.key === 'r' || e.key === 'R') && sel) resetSel();
+});
+function doUndo() { if (!undo.length) return; lay = JSON.parse(undo.pop()); save(); }
+function resetSel() { if (!sel) return; remember(); const l = LIVE[sel.id]; if (l) lay[sel.id] = [...l]; else delete lay[sel.id]; save(); }
+let modalOk = null;
+function openModal(title, text, value, okLabel, ok, readonly) {
+  $('mt').textContent = title; $('mp').textContent = text; $('mx').value = value; $('mx').readOnly = !!readonly; $('mok').textContent = okLabel; modalOk = ok;
+  $('modal').classList.add('on'); setTimeout(() => { $('mx').focus(); $('mx').select(); });
+}
+function closeModal() { $('modal').classList.remove('on'); }
+$('mcancel').onclick = closeModal;
+$('mok').onclick = () => { if (modalOk) modalOk(); };
+$('undo').onclick = doUndo; $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit; $('reset').onclick = resetSel;
+$('revert').onclick = () => { if (confirm('Throw away all your edits and go back to the live layout?')) { remember(); lay = clone(LIVE); save(); } };
+$('orig').onclick = () => { if (confirm('Put every building back where it was originally?')) { remember(); lay = {}; save(); } };
+$('export').onclick = () => {
+  const json = JSON.stringify(clean(lay)), n = D.groups.filter(clashes).length;
+  openModal('Export layout', (n ? `Heads up: ${n} buildings overlap. ` : '') + 'Copy this and hand it over to go live (or run: node tools/set-camp-layout.js layout.json, commit index.html, merge to main).', json, 'Copy',
+    async () => { try { await navigator.clipboard.writeText(json); $('mok').textContent = 'Copied ✓'; } catch (e) { $('mx').select(); document.execCommand('copy'); $('mok').textContent = 'Copied ✓'; } }, true);
+};
+$('load').onclick = () => openModal('Paste a layout', 'Paste a layout exported from this editor. It replaces what is on the map (you can undo).', '', 'Load', () => {
+  try { const o = JSON.parse($('mx').value || '{}'); const ids = new Set(D.groups.map(g => g.id));
+    for (const [k, v] of Object.entries(o)) if (!ids.has(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) throw new Error('unknown or bad entry: ' + k);
+    remember(); lay = clean(o); closeModal(); save(); } catch (e) { $('mp').textContent = 'That is not a valid layout: ' + e.message; }
+});
+$('help').textContent = matchMedia('(pointer: coarse)').matches ? 'Drag buildings · drag ground to pan · pinch to zoom' : 'Drag buildings · drag ground to pan · wheel to zoom · arrows nudge (Shift ×5) · Tab next · R reset · Ctrl+Z undo';
+addEventListener('resize', () => { resize(); draw(); });
+resize(); fit(); ui();
+</script>
+</body>
+</html>

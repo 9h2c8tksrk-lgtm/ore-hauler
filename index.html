@@ -131,14 +131,12 @@ addEventListener('keydown', e => {
   if (e.target === nameIn) { if (e.code === 'Enter') { const n = nameIn.value.trim().slice(0, 12); if (n) { playerName = n; localStorage.oreName = n; nameEdit = false; nameIn.blur(); } } return; }
   keys[e.code] = true;
   if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
-  if (state === 'campedit') { if (e.code === 'Tab') e.preventDefault(); ceKey(e.code); return; }
   if (!e.repeat && overlayKey(e.code)) { e.preventDefault(); return; }
   if (!e.repeat) onKey(e.code);
 });
 addEventListener('keyup', e => { if (e.code === 'MetaLeft' || e.code === 'MetaRight') clearInput(); else keys[e.code] = false; });   // macOS swallows keyups while Cmd is held
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); const p = cpos(e);
-  if (state === 'campedit') { ceDown(e, p); return; }
   if (overlayTap(p)) return;
   if (state === 'shiftend') { toUteGo(); return; }
   if (pitTap(p)) { leavePit(false); return; }
@@ -183,8 +181,8 @@ cv.addEventListener('pointerdown', e => {
   onKey('Space');
 });
 cv.addEventListener('pointerup', () => { officeTouchHeld = false; });
-cv.addEventListener('pointermove', e => { if (state === 'campedit') { ceMove(e); return; } if (e.pointerType === 'mouse' && !e.buttons && ptrs.size) { ptrs.clear(); syncBtns(); return; } if (ptrs.has(e.pointerId)) { const n = cpos(e); n.stick = ptrs.get(e.pointerId).stick; ptrs.set(e.pointerId, n); syncBtns(); } });
-const up = e => { if (state === 'campedit') ceUp(e); ptrs.delete(e.pointerId); syncBtns(); };
+cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons && ptrs.size) { ptrs.clear(); syncBtns(); return; } if (ptrs.has(e.pointerId)) { const n = cpos(e); n.stick = ptrs.get(e.pointerId).stick; ptrs.set(e.pointerId, n); syncBtns(); } });
+const up = e => { ptrs.delete(e.pointerId); syncBtns(); };
 addEventListener('pointerup', up); addEventListener('pointercancel', up);
 cv.addEventListener('lostpointercapture', up);
 const touchEnd = e => { if (!e.touches.length) clearInput(); };
@@ -3675,7 +3673,8 @@ const AMB = BP_UTES.shift();   // the camp ambulance takes the first ute's bay
 CAMP_SOLID.push(...CAMP_CONTS.map(([x, y, w, h]) => ({ x: x - w / 2, y: y - h / 2, w, h })), { x: CAMP_TRAILER.x - 14, y: CAMP_TRAILER.y - 9, w: 28, h: 18 });
 CAMP_SOLID.push(...HUB_FLAGS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 })), { x: HUB_ROCK.x - 8, y: HUB_ROCK.y - 6, w: 16, h: 12 });
 // ---------- camp layout: movable groups (each room pod, the hub buildings, the lawn, the court, the car park, the containers) ----------
-// Every group keeps its original footprint; the camp map editor stores an offset per group (localStorage.oreCampLayout).
+// Every group keeps its original footprint; CAMP_LAYOUT holds an offset per group. It is made with the camp editor
+// (tools/camp-editor.html, not deployed) and pasted in here; an empty object is the original layout.
 // The 3D camp draws a group's pieces at their original coordinates with the camera shifted the other way, so every building,
 // door, table and sign moves together; doors, solids and spawn points used by the game logic are shifted with campL().
 const CAMP_GROUPS = [];
@@ -3692,19 +3691,18 @@ const CAMP_GROUPS = [];
   CAMP_PODS.forEach((p, i) => { const ds = CAMP_DOORS.filter(d => d.x >= p.x && d.x <= p.x + POD_W && d.y >= p.y && d.y <= p.y + POD_H);
     G('pod' + i, ds.length ? `Rooms ${ds[0].name}-${ds[ds.length - 1].name}` : 'Room block', p.x, p.y, POD_W, POD_H, 8, '#e4d9bb', 'pod'); p.gid = 'pod' + i; });
 }
-let campLay = {};
-try { campLay = JSON.parse(localStorage.oreCampLayout || '{}') || {}; } catch (e) { campLay = {}; }
+const CAMP_LAYOUT = {};   // CAMP_LAYOUT_JSON (the camp editor's "copy layout" output goes here)
+const campLay = CAMP_LAYOUT;
 const campGOff = id => (id && campLay[id]) || [0, 0];
 const campGroupAt = (x, y) => CAMP_GROUPS.find(g => x >= g.x - g.m && x <= g.x + g.w + g.m && y >= g.y - g.m && y <= g.y + g.h + g.m);
 const campGid = (x, y) => { const g = campGroupAt(x, y); return g ? g.id : 'none'; };
 const campOffAt = (x, y) => campGOff(campGid(x, y));
 const campL = d => { const [ox, oy] = campOffAt(d.x, d.y); return ox || oy ? { ...d, x: d.x + ox, y: d.y + oy } : d; };   // where a door or spot really is now
 let CAMP_SOLID_L = [], campRoutesStale = true;
-function campApplyLayout() {   // re-shift the solids and re-plan the walkers' routes after the layout changes
+function campApplyLayout() {   // shift the solids to where their groups now stand (walkers plan their routes round them)
   CAMP_SOLID_L = CAMP_SOLID.map(b => { const [ox, oy] = campOffAt(b.x + b.w / 2, b.y + b.h / 2); return ox || oy ? { ...b, x: b.x + ox, y: b.y + oy } : b; });
   campRoutesStale = true;
 }
-function campSaveLayout() { for (const k in campLay) if (!campLay[k][0] && !campLay[k][1]) delete campLay[k]; try { localStorage.oreCampLayout = JSON.stringify(campLay); } catch (e) {} campApplyLayout(); }
 campApplyLayout();
 const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID_L.some(b => x > b.x - 6 && x < b.x + b.w + 6 && y > b.y - 6 && y < b.y + b.h + 6);
 const atDoor = (d, p) => { const dx = p.x - d.x, dy = p.y - d.y, n = dx * d.nx + dy * d.ny, l = Math.abs(dx * d.ny - dy * d.nx); return n > 0 && n < 16 && l < d.hw; };
@@ -6732,136 +6730,6 @@ function drawWorkshop() {
   else text('V: change view', 10, 82, 11, '#ccc', 'left');
 }
 
-// ---------- camp map: top-down layout editor. Drag any building or room block; the 3D camp follows. ----------
-// Saved in localStorage.oreCampLayout as { groupId: [dx, dy] } offsets from the original layout.
-const CE_MAP = [0, 60, W, 590], CE_SNAP = 5;
-const CE_BACK = [14, 12, 84, 36], CE_ZOUT = [W - 104, 12, 42, 36], CE_ZIN = [W - 56, 12, 42, 36];
-const CE_RESET = [10, 674, 110, 38], CE_RESETALL = [128, 674, 110, 38], CE_COPY = [246, 674, 108, 38], CE_WALK = [362, 674, 108, 38];
-let ce = null;   // { s: scale, cx, cy: world point at the map centre, sel, drag, pan, msg, msgT }
-function openCampEdit() {
-  const s0 = Math.min(CE_MAP[2] / (CAMP_W - CAMP_X0 + 40), CE_MAP[3] / (CAMP_H + 40));
-  ce = { s0, s: s0, cx: (CAMP_X0 + CAMP_W) / 2, cy: CAMP_H / 2, sel: null, drag: null, pan: null, msg: '', msgT: 0 };
-  state = 'campedit'; ptrs.clear(); syncBtns();
-}
-const ceToScr = (x, y) => [CE_MAP[0] + CE_MAP[2] / 2 + (x - ce.cx) * ce.s, CE_MAP[1] + CE_MAP[3] / 2 + (y - ce.cy) * ce.s];
-const ceToWorld = (sx, sy) => [ce.cx + (sx - CE_MAP[0] - CE_MAP[2] / 2) / ce.s, ce.cy + (sy - CE_MAP[1] - CE_MAP[3] / 2) / ce.s];
-const ceRect = g => { const [ox, oy] = campGOff(g.id); return [g.x + ox, g.y + oy, g.w, g.h]; };
-const ceOverlap = (a, b, i = 4) => a[0] + i < b[0] + b[2] - i && b[0] + i < a[0] + a[2] - i && a[1] + i < b[1] + b[3] - i && b[1] + i < a[1] + a[3] - i;   // a little give: the lawn already brushes the dining room and shop
-const ceClashes = g => { const r = ceRect(g); return CAMP_GROUPS.some(o => o !== g && ceOverlap(r, ceRect(o))); };
-function ceHit(x, y) {   // smallest group under the point wins, so a container on the lawn edge can still be picked up
-  let best = null;
-  for (const g of CAMP_GROUPS) { const [gx, gy, gw, gh] = ceRect(g), pad = 3 / ce.s; if (x > gx - pad && x < gx + gw + pad && y > gy - pad && y < gy + gh + pad && (!best || gw * gh < best.w * best.h)) best = g; }
-  return best;
-}
-function ceSetOff(g, dx, dy) {   // snap, and keep the whole footprint inside the camp fence
-  dx = Math.round(dx / CE_SNAP) * CE_SNAP; dy = Math.round(dy / CE_SNAP) * CE_SNAP;
-  dx = Math.max(CAMP_X0 + 10 - g.x, Math.min(CAMP_W - 10 - g.x - g.w, dx)); dy = Math.max(10 - g.y, Math.min(CAMP_H - 10 - g.y - g.h, dy));
-  campLay[g.id] = [dx, dy];
-}
-function ceFlash(m) { ce.msg = m; ce.msgT = 2.5; }
-function ceZoom(k, sx = CE_MAP[0] + CE_MAP[2] / 2, sy = CE_MAP[1] + CE_MAP[3] / 2) {
-  const [wx, wy] = ceToWorld(sx, sy); ce.s = Math.max(ce.s0, Math.min(ce.s0 * 6, ce.s * k));
-  const [nx, ny] = ceToWorld(sx, sy); ce.cx += wx - nx; ce.cy += wy - ny;
-}
-function ceClose() { campSaveLayout(); ce = null; state = 'menu'; menuPage = 'home'; }
-function ceDown(e, p) {
-  SFX.click();
-  if (inR(p, CE_BACK)) { ceClose(); return; }
-  if (inR(p, CE_ZIN)) { ceZoom(1.4); return; }
-  if (inR(p, CE_ZOUT)) { ceZoom(1 / 1.4); return; }
-  if (inR(p, CE_RESET)) { if (ce.sel) { delete campLay[ce.sel.id]; campSaveLayout(); ceFlash(ce.sel.name + ' back where it was'); } else ceFlash('Tap a building first'); return; }
-  if (inR(p, CE_RESETALL)) { if (ce.armAll > 0) { campLay = {}; campSaveLayout(); ce.armAll = 0; ceFlash('Whole camp back to the original layout'); } else { ce.armAll = 2.5; ceFlash('Tap RESET ALL again to confirm'); } return; }
-  if (inR(p, CE_COPY)) { const j = JSON.stringify(campLay); try { navigator.clipboard.writeText(j); ceFlash('Layout copied to the clipboard'); } catch (er) { ceFlash('Copy failed - see the console'); } console.log('oreCampLayout', j); return; }
-  if (inR(p, CE_WALK)) { campSaveLayout(); if (!nameIn.value.trim() && !playerName) { ce = null; state = 'menu'; needName(); return; } if (!nameIn.value.trim()) nameIn.value = playerName; ce = null; startAtCamp(); return; }
-  if (!inR(p, CE_MAP)) return;
-  cv.setPointerCapture(e.pointerId);
-  const [wx, wy] = ceToWorld(p.x, p.y), g = ceHit(wx, wy);
-  if (g) { const [ox, oy] = campGOff(g.id); ce.sel = g; ce.drag = { id: e.pointerId, g, wx, wy, ox, oy }; }
-  else { ce.pan = { id: e.pointerId, sx: p.x, sy: p.y, cx: ce.cx, cy: ce.cy }; ce.sel = null; }
-}
-function ceMove(e) {
-  if (!ce) return; const p = cpos(e);
-  if (ce.drag && ce.drag.id === e.pointerId) { const [wx, wy] = ceToWorld(p.x, p.y), d = ce.drag; ceSetOff(d.g, d.ox + wx - d.wx, d.oy + wy - d.wy); }
-  else if (ce.pan && ce.pan.id === e.pointerId) { ce.cx = ce.pan.cx - (p.x - ce.pan.sx) / ce.s; ce.cy = ce.pan.cy - (p.y - ce.pan.sy) / ce.s; }
-}
-function ceUp(e) {
-  if (!ce) return;
-  if (ce.drag && ce.drag.id === e.pointerId) { campSaveLayout(); if (ceClashes(ce.drag.g)) ceFlash('Overlapping another building - shown in red'); ce.drag = null; }
-  if (ce.pan && ce.pan.id === e.pointerId) ce.pan = null;
-}
-function ceKey(code) {
-  if (code === 'Escape' || code === 'Backspace') { ceClose(); return; }
-  if (code === 'Equal' || code === 'NumpadAdd') { ceZoom(1.4); return; }
-  if (code === 'Minus' || code === 'NumpadSubtract') { ceZoom(1 / 1.4); return; }
-  if (code === 'Tab') { const i = ce.sel ? CAMP_GROUPS.indexOf(ce.sel) : -1; ce.sel = CAMP_GROUPS[(i + 1) % CAMP_GROUPS.length]; return; }
-  const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[code];
-  if (mv && ce.sel) { const [ox, oy] = campGOff(ce.sel.id), st = keys.ShiftLeft || keys.ShiftRight ? 25 : CE_SNAP; ceSetOff(ce.sel, ox + mv[0] * st, oy + mv[1] * st); campSaveLayout(); return; }
-  if (code === 'KeyR' && ce.sel) { delete campLay[ce.sel.id]; campSaveLayout(); ceFlash(ce.sel.name + ' back where it was'); }
-}
-function drawCampEdit() {
-  const dt = frameDt || .016; ce.msgT -= dt; if (ce.armAll > 0) ce.armAll -= dt;
-  rect(0, 0, W, H, '#1a222b');
-  ctx.save(); ctx.beginPath(); ctx.rect(...CE_MAP); ctx.clip();
-  rect(...CE_MAP, '#b99a6e');
-  const R2 = (x, y, w, h, col, ox = 0, oy = 0) => { const [sx, sy] = ceToScr(x + ox, y + oy); ctx.fillStyle = col; ctx.fillRect(sx, sy, w * ce.s, h * ce.s); };
-  { const [ax, ay] = ceToScr(CAMP_X0, 0); ctx.strokeStyle = 'rgba(80,50,30,.7)'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(ax, ay, (CAMP_W - CAMP_X0) * ce.s, CAMP_H * ce.s); ctx.setLineDash([]); }   // camp fence
-  // fixed ground: walkways, roads, bus stop, garden beds
-  for (const x of [30, 225, 420, 617]) R2(x - 6, 270, 12, x === 617 ? 480 : 1190, '#d4a58c');
-  for (const y of POD_ROWS.slice(1)) R2(-150, y - 30, 780, 10, '#d4a58c');
-  R2(-150, 1450, 780, 10, '#d4a58c'); R2(540, 1450, 10, 280, '#d4a58c');
-  R2(BIG_PARK.x1, 950, CAMP_W - BIG_PARK.x1 + 400, 60, '#8f7a5e');
-  for (const [x0, y0, x1, y1] of CAMP_DIRT) R2(x0, y0, x1 - x0, y1 - y0, '#b9845a');
-  R2(BUS_STOP.x0, BUS_STOP.y0, BUS_STOP.x1 - BUS_STOP.x0, BUS_STOP.y1 - BUS_STOP.y0, '#c9b59a');
-  for (const [x0, y0, w, h] of [[624, 760, 12, 225], [883, 830, 10, 300]]) R2(x0, y0, w, h, '#3b2c22');
-  R2(540, 1774, 120, 26, '#f2f2f2');
-  // groups, big ones first so small ones sit on top
-  const order = [...CAMP_GROUPS].sort((a, b) => b.w * b.h - a.w * a.h);
-  for (const g of order) {
-    const [ox, oy] = campGOff(g.id), [gx, gy] = ceToScr(g.x + ox, g.y + oy), gw = g.w * ce.s, gh = g.h * ce.s;
-    if (g.kind === 'pod') {
-      const p = CAMP_PODS[+g.id.slice(3)];
-      R2(p.x + POD_SIDE, p.y, POD_W - 2 * POD_SIDE, POD_H - POD_BOT, '#b4552f', ox, oy); R2(p.x + POD_SIDE + 20, p.y + 6, POD_W - 2 * POD_SIDE - 40, POD_H - POD_BOT - 12, '#5f9a3e', ox, oy);
-      for (const b of CAMP_WINGS) if (b.x >= g.x && b.x < g.x + g.w && b.y >= g.y && b.y < g.y + g.h) R2(b.x, b.y, b.w, b.h, b.special ? '#c9bd98' : '#e4d9bb', ox, oy);
-    } else if (g.kind === 'park') {
-      R2(g.x, g.y, g.w, g.h, g.col, ox, oy);
-      for (const u of BP_UTES) R2(u.x - 20, u.y - 9, 40, 18, '#eef0f0', ox, oy);
-      if (AMB) R2(AMB.x - 30, AMB.y - 12, 60, 24, '#f2d400', ox, oy);
-      R2(MY_BAY.x - 20, MY_BAY.y - 9, 40, 18, '#ffb347', ox, oy);
-    } else if (g.kind === 'court') {
-      R2(g.x, g.y, g.w, g.h, '#8f7a5e', ox, oy); R2(778, 1318, 94, 174, '#7a4a3a', ox, oy);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; const [cx0, cy0] = ceToScr(778 + ox, 1318 + oy); ctx.strokeRect(cx0, cy0, 94 * ce.s, 174 * ce.s); ctx.beginPath(); ctx.moveTo(cx0, cy0 + 87 * ce.s); ctx.lineTo(cx0 + 94 * ce.s, cy0 + 87 * ce.s); ctx.stroke();
-    } else if (g.kind === 'lawn') {
-      R2(g.x, g.y, g.w, g.h, '#b4552f', ox, oy); R2(640, 998, 140, 90, g.col, ox, oy);
-      for (const [fx, fy] of HUB_FLAGS) R2(fx - 2, fy - 2, 4, 4, '#fff', ox, oy); R2(HUB_ROCK.x - 6, HUB_ROCK.y - 5, 12, 10, '#8d9196', ox, oy);
-      const [tx, ty] = ceToScr(670 + ox, 1040 + oy); ctx.fillStyle = '#4f7a3a'; ctx.beginPath(); ctx.arc(tx, ty, 9 * ce.s, 0, 7); ctx.fill();
-    } else if (g.kind === 'mess') {
-      R2(g.x, g.y, g.w, g.h, '#bdb6a6', ox, oy); R2(g.x, g.y, g.w, 4, g.col, ox, oy);
-      for (const [tx, ty] of MESS_SMALL) R2(tx - 10, ty - 10, 20, 20, '#a06a3e', ox, oy); R2(MESS_BIG.x - 8, MESS_BIG.y - MESS_BIG.len / 2, 16, MESS_BIG.len, '#a06a3e', ox, oy);
-    } else { R2(g.x, g.y, g.w, g.h, '#d2cfc6', ox, oy); R2(g.x, g.y, g.w, Math.min(g.h, 6), g.col, ox, oy); }
-    const clash = ceClashes(g), sel = ce.sel === g;
-    if (clash || sel) { ctx.strokeStyle = clash ? '#ff3b30' : '#ffe040'; ctx.lineWidth = sel ? 3 : 2; ctx.strokeRect(gx - 1, gy - 1, gw + 2, gh + 2); }
-    else if (ox || oy) { ctx.strokeStyle = 'rgba(255,224,64,.55)'; ctx.lineWidth = 1; ctx.strokeRect(gx - .5, gy - .5, gw + 1, gh + 1); }
-    // label: block letter for room pods, short name for the rest, when there is room for it
-    const lab = g.kind === 'pod' ? g.name.replace('Rooms ', '').replace(/(\D)\d+-\D(\d+)/, '$1 $2').split(' ')[0] + ' block' : g.name;
-    const fs = Math.max(8, Math.min(13, 9 * ce.s / ce.s0));
-    if (gw > fs * 3.2) { ctx.font = `bold ${fs}px sans-serif`; const tw = ctx.measureText(lab).width; if (tw < gw + 30) { ctx.fillStyle = 'rgba(10,16,24,.6)'; ctx.fillRect(gx + gw / 2 - tw / 2 - 3, gy + gh / 2 - fs * .75, tw + 6, fs * 1.4); text(lab, gx + gw / 2, gy + gh / 2 + fs * .35, fs, '#fff'); } }
-  }
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1; ctx.strokeRect(CE_MAP[0] + .5, CE_MAP[1] + .5, CE_MAP[2] - 1, CE_MAP[3] - 1);
-  // top bar
-  rrect(CE_BACK, 'rgba(8,18,30,.85)', 'rgba(255,255,255,.35)', 8, 1.5); text('‹ DONE', CE_BACK[0] + CE_BACK[2] / 2, CE_BACK[1] + 24, 15, '#fff');
-  text('CAMP MAP', W / 2, 30, 20, '#ff7a1a'); text('Drag a building to move it', W / 2, 48, 11, '#c8d2dc');
-  for (const [r, l] of [[CE_ZOUT, '−'], [CE_ZIN, '+']]) { rrect(r, 'rgba(8,18,30,.85)', 'rgba(255,255,255,.35)', 8, 1.5); text(l, r[0] + r[2] / 2, r[1] + 26, 22, '#fff'); }
-  // bottom panel
-  const g = ce.sel;
-  if (ce.msgT > 0) text(ce.msg, W / 2, 666, 13, '#ffe568');
-  else if (g) { const [ox, oy] = campGOff(g.id); text(`${g.name}   moved ${ox >= 0 ? '+' : ''}${ox}, ${oy >= 0 ? '+' : ''}${oy}${ceClashes(g) ? '   ⚠ overlapping' : ''}`, W / 2, 666, 13, ceClashes(g) ? '#ff8a80' : '#fff'); }
-  else text(isTouch ? 'Drag buildings · drag empty ground to pan' : 'Drag buildings · arrows nudge (Shift: 25) · Tab next · R reset · +/− zoom', W / 2, 666, 12, '#c8d2dc');
-  const btn = (r, l, on = true) => { rrect(r, on ? 'rgba(8,18,30,.9)' : 'rgba(8,18,30,.5)', on ? 'rgba(255,255,255,.4)' : 'rgba(255,255,255,.15)', 8, 1.5); text(l, r[0] + r[2] / 2, r[1] + 24, 13, on ? '#fff' : '#7d8893'); };
-  btn(CE_RESET, 'RESET', !!g); btn(CE_RESETALL, ce.armAll > 0 ? 'CONFIRM?' : 'RESET ALL', Object.keys(campLay).length > 0);
-  btn(CE_COPY, 'COPY JSON'); rrect(CE_WALK, '#ff7a1a', '#ffd0a8', 8, 1.5); text('WALK IT ›', CE_WALK[0] + CE_WALK[2] / 2, CE_WALK[1] + 24, 13, '#fff');
-}
-
 // ---------- home screen: pick who you are, then how your shift starts ----------
 // menuPage: 'home' (name + three role cards), 'driver' (where to start + difficulty), 'mech', 'water', 'scores', 'controls'
 let menuPage = 'home', menuSel = 0, driverStart = +(localStorage.oreStart ?? 1) || 0, nameEdit = false;
@@ -6877,7 +6745,7 @@ const DRIVER_STARTS = [
 const cardR = i => [36, 272 + i * 104, W - 72, 90];
 const startR = i => [36, 140 + i * 56, W - 72, 50];
 const chipR = i => [36 + i * ((W - 72) / 4), 452, (W - 72) / 4 - 8, 40];
-const BACK_R = [14, 14, 84, 34], GO_R = [60, 596, W - 120, 60], SCORES_R = [36, 620, (W - 88) / 3, 44], CTRL_R = [36 + (W - 88) / 3 + 8, 620, (W - 88) / 3, 44], MAP_R = [36 + 2 * ((W - 88) / 3 + 8), 620, (W - 88) / 3, 44];
+const BACK_R = [14, 14, 84, 34], GO_R = [60, 596, W - 120, 60], SCORES_R = [36, 620, (W - 84) / 2, 44], CTRL_R = [W / 2 + 6, 620, (W - 84) / 2, 44];
 const nameR = () => [W / 2 - 120, 196, 240, 38];
 function rrect(r, fill, stroke, rad = 10, lw = 2) { ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(r[0], r[1], r[2], r[3], rad); ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
 function needName() {   // every start needs a name: back to the home page with the box open if there isn't one
@@ -6904,7 +6772,6 @@ function menuTap(p) {
     for (let i = 0; i < MENU_CARDS.length; i++) if (inR(p, cardR(i))) { openCard(i); return; }
     if (inR(p, SCORES_R)) { menuPage = 'scores'; return; }
     if (inR(p, CTRL_R)) { menuPage = 'controls'; return; }
-    if (inR(p, MAP_R)) { nameIn.blur(); openCampEdit(); return; }
     nameIn.blur(); return;
   }
   if (inR(p, BACK_R)) { menuPage = 'home'; return; }
@@ -6917,7 +6784,6 @@ function menuTap(p) {
 function menuKey(code) {
   if (['Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'KeyW', 'KeyS'].includes(code)) SFX.click();
   if (code === 'KeyM') { setMute(SND.on); return; }
-  if (menuPage === 'home' && code === 'KeyC') { openCampEdit(); return; }
   if (menuPage === 'home') {
     if (code === 'ArrowDown' || code === 'KeyS') menuSel = (menuSel + 1) % 3;
     else if (code === 'ArrowUp' || code === 'KeyW') menuSel = (menuSel + 2) % 3;
@@ -6959,11 +6825,10 @@ function drawMenu() {
       text(c.t, r[0] + 110, r[1] + 40, 21, '#fff', 'left'); text(c.s, r[0] + 110, r[1] + 64, 13, '#c8d2dc', 'left');
       text('›', r[0] + r[2] - 22, r[1] + 56, 34, '#ff7a1a', 'center');
     });
-    rrect(SCORES_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🏆  SCORES', SCORES_R[0] + SCORES_R[2] / 2, SCORES_R[1] + 28, 15, '#fff');
-    rrect(CTRL_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🎮  CONTROLS', CTRL_R[0] + CTRL_R[2] / 2, CTRL_R[1] + 28, 15, '#fff');
-    rrect(MAP_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🗺  CAMP MAP', MAP_R[0] + MAP_R[2] / 2, MAP_R[1] + 28, 15, '#fff');
+    rrect(SCORES_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🏆  SCORES', SCORES_R[0] + SCORES_R[2] / 2, SCORES_R[1] + 28, 16, '#fff');
+    rrect(CTRL_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🎮  CONTROLS', CTRL_R[0] + CTRL_R[2] / 2, CTRL_R[1] + 28, 16, '#fff');
     rrect(MUTE_R, 'rgba(8,18,30,.8)', 'rgba(255,255,255,.3)', 8, 1.5); text(SND.on ? '🔊' : '🔇', MUTE_R[0] + MUTE_R[2] / 2, MUTE_R[1] + 24, 17, '#fff');
-    if (!isTouch) text('↑↓ choose · Enter to open · C camp map · M sound', W / 2, 698, 12, '#c8d2dc');
+    if (!isTouch) text('↑↓ choose · Enter to open · M sound', W / 2, 698, 12, '#c8d2dc');
     return;
   }
   rrect(BACK_R, 'rgba(8,18,30,.85)', 'rgba(255,255,255,.35)', 8, 1.5); text('‹ BACK', BACK_R[0] + BACK_R[2] / 2, BACK_R[1] + 23, 15, '#fff');
@@ -7149,7 +7014,7 @@ function sceneChanged() {   // first time in each kind of scene: a short control
   }
 }
 function closeHelp() { if (helpCard) { helpSeen[helpCard.k] = 1; try { localStorage.oreSeen = JSON.stringify(helpSeen); } catch (e) {} helpCard = null; } }
-const playing = () => !['menu', 'campedit', 'over', 'win', 'shiftend', 'waterend', 'mechend', 'walkend', 'uteend'].includes(state);
+const playing = () => !['menu', 'over', 'win', 'shiftend', 'waterend', 'mechend', 'walkend', 'uteend'].includes(state);
 function overlayTap(p) {   // returns true when a tap was used by the help card or the clipboard
   if (helpCard || clip) SFX.click();
   if (helpCard) { closeHelp(); return true; }
@@ -7274,7 +7139,6 @@ function render() {
   else if (state === 'mechend') (mStage >= 14 ? drawMechDayEnd : drawMechEnd)();
   else if (state === 'walk' || state === 'walkend') drawWalk();
   else if (state === 'menu') drawMenu();
-  else if (state === 'campedit') drawCampEdit();
   else if (state === 'shiftend') drawShiftEnd();
 else {
     if (state === 'skyway') drawSkyway();
