@@ -131,12 +131,14 @@ addEventListener('keydown', e => {
   if (e.target === nameIn) { if (e.code === 'Enter') { const n = nameIn.value.trim().slice(0, 12); if (n) { playerName = n; localStorage.oreName = n; nameEdit = false; nameIn.blur(); } } return; }
   keys[e.code] = true;
   if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  if (state === 'campedit') { if (e.code === 'Tab') e.preventDefault(); ceKey(e.code); return; }
   if (!e.repeat && overlayKey(e.code)) { e.preventDefault(); return; }
   if (!e.repeat) onKey(e.code);
 });
 addEventListener('keyup', e => { if (e.code === 'MetaLeft' || e.code === 'MetaRight') clearInput(); else keys[e.code] = false; });   // macOS swallows keyups while Cmd is held
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); const p = cpos(e);
+  if (state === 'campedit') { ceDown(e, p); return; }
   if (overlayTap(p)) return;
   if (state === 'shiftend') { toUteGo(); return; }
   if (pitTap(p)) { leavePit(false); return; }
@@ -181,8 +183,8 @@ cv.addEventListener('pointerdown', e => {
   onKey('Space');
 });
 cv.addEventListener('pointerup', () => { officeTouchHeld = false; });
-cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons && ptrs.size) { ptrs.clear(); syncBtns(); return; } if (ptrs.has(e.pointerId)) { const n = cpos(e); n.stick = ptrs.get(e.pointerId).stick; ptrs.set(e.pointerId, n); syncBtns(); } });
-const up = e => { ptrs.delete(e.pointerId); syncBtns(); };
+cv.addEventListener('pointermove', e => { if (state === 'campedit') { ceMove(e); return; } if (e.pointerType === 'mouse' && !e.buttons && ptrs.size) { ptrs.clear(); syncBtns(); return; } if (ptrs.has(e.pointerId)) { const n = cpos(e); n.stick = ptrs.get(e.pointerId).stick; ptrs.set(e.pointerId, n); syncBtns(); } });
+const up = e => { if (state === 'campedit') ceUp(e); ptrs.delete(e.pointerId); syncBtns(); };
 addEventListener('pointerup', up); addEventListener('pointercancel', up);
 cv.addEventListener('lostpointercapture', up);
 const touchEnd = e => { if (!e.touches.length) clearInput(); };
@@ -3553,7 +3555,7 @@ const MESS_POSTS = [[757, 1102], [873, 1102], [757, 1196], [873, 1196], [757, 12
 const MY_BAY = { x: 935, y: 956 };   // your ute: first row of the big car park, nearest the kitchen
 const CAR_SPOTS = [{ x: MY_BAY.x - 32, y: MY_BAY.y - 13, w: 64, h: 26, mine: true }];
 const KITCHEN_DOOR = { x: 785, y: 980 };   // double doors into the dining room, on the kitchen's west face
-const nearKitchen = () => Math.hypot(wp.x - (KITCHEN_DOOR.x - 18), wp.y - KITCHEN_DOOR.y) < 34;
+const nearKitchen = () => { const K = campL(KITCHEN_DOOR); return Math.hypot(wp.x - (K.x - 18), wp.y - K.y) < 34; };
 const OFFICE_DOOR = { x: 670, y: 995, nx: 0, ny: 1, hw: 12 }, SHOP_DOOR = { x: 690, y: 1090, nx: 0, ny: -1, hw: 12 }, YOUR_UTE = { x: MY_BAY.x, y: MY_BAY.y, nx: 0, ny: 0 };
 // cheap foliage for the bush: one shaded ellipse on screen instead of a faceted 3D oval
 function bushBlob(x, y, z, rx, ry, rz, col) {
@@ -3658,12 +3660,44 @@ const CAMP_CONTS = [[745, 938, 60, 22], [1150, 792, 60, 22], [1080, 792, 60, 22]
 const AMB = BP_UTES.shift();   // the camp ambulance takes the first ute's bay
 CAMP_SOLID.push(...CAMP_CONTS.map(([x, y, w, h]) => ({ x: x - w / 2, y: y - h / 2, w, h })), { x: CAMP_TRAILER.x - 14, y: CAMP_TRAILER.y - 9, w: 28, h: 18 });
 CAMP_SOLID.push(...HUB_FLAGS.map(([x, y]) => ({ x: x - 2, y: y - 2, w: 4, h: 4 })), { x: HUB_ROCK.x - 8, y: HUB_ROCK.y - 6, w: 16, h: 12 });
-const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID.some(b => x > b.x - 6 && x < b.x + b.w + 6 && y > b.y - 6 && y < b.y + b.h + 6);
+// ---------- camp layout: movable groups (each room pod, the hub buildings, the lawn, the court, the car park, the containers) ----------
+// Every group keeps its original footprint; the camp map editor stores an offset per group (localStorage.oreCampLayout).
+// The 3D camp draws a group's pieces at their original coordinates with the camera shifted the other way, so every building,
+// door, table and sign moves together; doors, solids and spawn points used by the game logic are shifted with campL().
+const CAMP_GROUPS = [];
+{ const G = (id, name, x, y, w, h, m, col, kind) => CAMP_GROUPS.push({ id, name, x, y, w, h, m, col, kind });
+  const B = CAMP_BIG;
+  G('office', 'Schedule office', ...B.office, 4, '#1d5fb4', 'bld'); G('shop', 'Shop & reception', ...B.shop, 4, '#c62828', 'bld');
+  G('gym', 'Gym', ...B.gym, 4, '#3a3f44', 'bld'); G('kitchen', 'Dining room', ...B.kitchen, 4, '#6f7d3c', 'bld');
+  G('mess', 'Wet mess', MESS.x0, MESS.y0, MESS.x1 - MESS.x0, MESS.y1 - MESS.y0, 4, '#2f6f3f', 'mess');
+  CAMP_CONTS.forEach(([x, y, w, h], i) => G('cont' + i, 'Container', x - w / 2, y - h / 2, w, h, 2, '#d8d0b4', 'bld'));
+  G('trailer', 'Box trailer', CAMP_TRAILER.x - 14, CAMP_TRAILER.y - 9, 28, 18, 3, '#4a4d50', 'bld');
+  G('court', 'Basketball court', 775, 1305, 100, 195, 2, '#7a4a3a', 'court');
+  G('lawn', 'Hub lawn', 632, 990, 156, 106, 4, '#5f9a3e', 'lawn');
+  G('park', 'Car park', BIG_PARK.x0, BIG_PARK.y0, BIG_PARK.x1 - BIG_PARK.x0, BIG_PARK.y1 - BIG_PARK.y0, 2, '#4b4e52', 'park');
+  CAMP_PODS.forEach((p, i) => { const ds = CAMP_DOORS.filter(d => d.x >= p.x && d.x <= p.x + POD_W && d.y >= p.y && d.y <= p.y + POD_H);
+    G('pod' + i, ds.length ? `Rooms ${ds[0].name}-${ds[ds.length - 1].name}` : 'Room block', p.x, p.y, POD_W, POD_H, 8, '#e4d9bb', 'pod'); p.gid = 'pod' + i; });
+}
+let campLay = {};
+try { campLay = JSON.parse(localStorage.oreCampLayout || '{}') || {}; } catch (e) { campLay = {}; }
+const campGOff = id => (id && campLay[id]) || [0, 0];
+const campGroupAt = (x, y) => CAMP_GROUPS.find(g => x >= g.x - g.m && x <= g.x + g.w + g.m && y >= g.y - g.m && y <= g.y + g.h + g.m);
+const campGid = (x, y) => { const g = campGroupAt(x, y); return g ? g.id : 'none'; };
+const campOffAt = (x, y) => campGOff(campGid(x, y));
+const campL = d => { const [ox, oy] = campOffAt(d.x, d.y); return ox || oy ? { ...d, x: d.x + ox, y: d.y + oy } : d; };   // where a door or spot really is now
+let CAMP_SOLID_L = [], campRoutesStale = true;
+function campApplyLayout() {   // re-shift the solids and re-plan the walkers' routes after the layout changes
+  CAMP_SOLID_L = CAMP_SOLID.map(b => { const [ox, oy] = campOffAt(b.x + b.w / 2, b.y + b.h / 2); return ox || oy ? { ...b, x: b.x + ox, y: b.y + oy } : b; });
+  campRoutesStale = true;
+}
+function campSaveLayout() { for (const k in campLay) if (!campLay[k][0] && !campLay[k][1]) delete campLay[k]; try { localStorage.oreCampLayout = JSON.stringify(campLay); } catch (e) {} campApplyLayout(); }
+campApplyLayout();
+const campHit = (x, y) => x < CAMP_X0 + 8 || x > CAMP_W - 8 || y < 8 || y > CAMP_H - 8 || CAMP_SOLID_L.some(b => x > b.x - 6 && x < b.x + b.w + 6 && y > b.y - 6 && y < b.y + b.h + 6);
 const atDoor = (d, p) => { const dx = p.x - d.x, dy = p.y - d.y, n = dx * d.nx + dy * d.ny, l = Math.abs(dx * d.ny - dy * d.nx); return n > 0 && n < 16 && l < d.hw; };
 let wp = { x: 0, y: 0, dir: 0, ph: 0 }, wStage = 0, wRoom = 0, wT = 0, wWrong = 0, wCamH = 0, wCam = null;
 let officeStep = 0, officeBreath = 0, officeLine = 0, officeTouchHeld = false, officePos = {x:0,y:0}, officeHeading = -Math.PI/2;
-const nearOffice = () => { const d = Math.hypot(wp.x - OFFICE_DOOR.x, wp.y - (OFFICE_DOOR.y + OFFICE_DOOR.ny * 20)); return d < 32 && d <= Math.hypot(wp.x - SHOP_DOOR.x, wp.y - (SHOP_DOOR.y + SHOP_DOOR.ny * 18)); };
-const nearShop = () => { const ds = Math.hypot(wp.x - SHOP_DOOR.x, wp.y - (SHOP_DOOR.y + SHOP_DOOR.ny * 18)); return ds < 30 && ds < Math.hypot(wp.x - OFFICE_DOOR.x, wp.y - (OFFICE_DOOR.y + OFFICE_DOOR.ny * 20)); };   // the nearer door wins
+const nearOffice = () => { const O = campL(OFFICE_DOOR), S = campL(SHOP_DOOR), d = Math.hypot(wp.x - O.x, wp.y - (O.y + O.ny * 20)); return d < 32 && d <= Math.hypot(wp.x - S.x, wp.y - (S.y + S.ny * 18)); };
+const nearShop = () => { const O = campL(OFFICE_DOOR), S = campL(SHOP_DOOR), ds = Math.hypot(wp.x - S.x, wp.y - (S.y + S.ny * 18)); return ds < 30 && ds < Math.hypot(wp.x - O.x, wp.y - (O.y + O.ny * 20)); };   // the nearer door wins
 const officeLines = [
   'Moustached scheduler: Morning mate. Ready for the run?',
   'Driver: Morning! What truck am I on today?',
@@ -3698,11 +3732,12 @@ function officeInteract() {
 }
 
 function toWalk() {
-  state = 'walk'; wp = { x: MY_BAY.x + 50, y: MY_BAY.y, dir: Math.atan2(OFFICE_DOOR.y - MY_BAY.y, OFFICE_DOOR.x - MY_BAY.x - 50), ph: 0 }; wCamH = wp.dir; wStage = 0; wT = 0; wWrong = 0;   // facing the office
+  const MB = campL(MY_BAY), OD = campL(OFFICE_DOOR);
+  state = 'walk'; wp = { x: MB.x + 50, y: MB.y, dir: Math.atan2(OD.y - MB.y, OD.x - MB.x - 50), ph: 0 }; wCamH = wp.dir; wStage = 0; wT = 0; wWrong = 0;   // facing the office
   wRoom = homeRoom >= 0 ? homeRoom : Math.floor(Math.random() * CAMP_DOORS.length);   // same room all swing if the shift began at camp
   officeStep = 0; officeBreath = 0; officeLine = 0; officeTouchHeld = false;
   if (shiftStart) {   // just stepped out of your room: facing your door, chase cam out in the walkway
-    const d = CAMP_DOORS[wRoom]; wp = { x: d.x + d.nx * 14, y: d.y + d.ny * 14, dir: Math.atan2(-d.ny, -d.nx), ph: 0 }; wCamH = wp.dir;
+    const d = campL(CAMP_DOORS[wRoom]); wp = { x: d.x + d.nx * 14, y: d.y + d.ny * 14, dir: Math.atan2(-d.ny, -d.nx), ph: 0 }; wCamH = wp.dir;
   }
   ptrs.clear(); syncBtns(); flash(shiftStart ? `Room ${CAMP_DOORS[wRoom].name}: turn around and head to the office` : 'Hand your paperwork in at the Schedule Office');
 }
@@ -3722,7 +3757,7 @@ function updateOffice(dt) {
     if(officeBreath>=2.5){officeStep=2;officeTouchHeld=false;flash('SIMULATED RESULT: 0.000 BAC. Talk to the Fleet Schedulers.');}
   }
   if(officeStep===4&&officePos.y>38){
-    state='walk';wStage=1;wp.x=OFFICE_DOOR.x;wp.y=OFFICE_DOOR.y+OFFICE_DOOR.ny*23;
+    state='walk';wStage=1;{const OD=campL(OFFICE_DOOR);wp.x=OD.x;wp.y=OD.y+OD.ny*23;}
     wp.dir=Math.atan2(OFFICE_DOOR.ny,0);wCamH=wp.dir;ptrs.clear();syncBtns();flash('Head to your ute for the highway changeover.');
   }
 }
@@ -3768,7 +3803,7 @@ function shopBlockedI(x, y) {
   return storeSolids().some(([cx, cy, w, l]) => Math.abs(x - cx) < w / 2 + 4 && Math.abs(y - cy) < l / 2 + 4);
 }
 function enterShop() { state = 'shopinside'; kit = { x: 0, y: 4, dir: -Math.PI / 2 }; ptrs.clear(); syncBtns(); flash('Shop & reception. Walk up to the desk, a shelf or a fridge and press E.'); }
-function leaveShop() { state = 'walk'; wp.x = SHOP_DOOR.x; wp.y = SHOP_DOOR.y - 24; wp.dir = -Math.PI / 2; wCamH = wp.dir; ptrs.clear(); syncBtns(); flash('Back outside.'); }
+function leaveShop() { const SD = campL(SHOP_DOOR); state = 'walk'; wp.x = SD.x; wp.y = SD.y - 24; wp.dir = -Math.PI / 2; wCamH = wp.dir; ptrs.clear(); syncBtns(); flash('Back outside.'); }
 const shopNear = () => SHOP_SPOTS.find(sp => Math.hypot(kit.x - sp.x, kit.y - sp.y) < sp.r);
 function shopInteract() { const sp = shopNear(); flash(sp ? sp.msg : 'Walk up to the reception desk, a shelf or a fridge.'); }
 function updateShop(dt) {
@@ -4248,7 +4283,7 @@ function enterKitchen() {
   flash('Dining room. Walk to a counter and press E.');
 }
 function leaveKitchen() {
-  state = 'walk'; wp.x = KITCHEN_DOOR.x - 24; wp.y = KITCHEN_DOOR.y; wp.dir = Math.PI; wCamH = wp.dir; ptrs.clear(); syncBtns();
+  const KD = campL(KITCHEN_DOOR); state = 'walk'; wp.x = KD.x - 24; wp.y = KD.y; wp.dir = Math.PI; wCamH = wp.dir; ptrs.clear(); syncBtns();
   flash(role === 'mech' ? (mStage >= 1 ? 'Fed and crib packed. The Hiace picks up at the bus stop by the wet mess.' : 'Grab a feed from the bain-marie and pack your crib bag first.') : shiftStart ? (wStage === 0 ? 'Back outside. The Schedule Office is just round the corner.' : 'Back outside. Head to your ute.') : 'Back outside.');
 }
 const kitNear = () => KIT_SPOTS.find(s => Math.hypot(kit.x - s.x, kit.y - s.y) < s.r);
@@ -4552,12 +4587,12 @@ function updateWalk(dt) {
     officeBreath = Math.min(2.5, officeBreath + dt);
     if (officeBreath >= 2.5) { officeTouchHeld = false; officeStep = 2; flash('SIMULATED breath test: 0.000 BAC. Press E to speak to the schedulers.'); }
   }
-  if (!shiftStart && wStage === 0 && atDoor(OFFICE_DOOR, wp)) { wStage = 1; flash(homeRoom >= 0 ? `Paperwork in! Back to Room ${CAMP_DOORS[wRoom].name}` : `Paperwork in! You're in Room ${CAMP_DOORS[wRoom].name}`); msgT = 4; }
+  if (!shiftStart && wStage === 0 && atDoor(campL(OFFICE_DOOR), wp)) { wStage = 1; flash(homeRoom >= 0 ? `Paperwork in! Back to Room ${CAMP_DOORS[wRoom].name}` : `Paperwork in! You're in Room ${CAMP_DOORS[wRoom].name}`); msgT = 4; }
 
-  const mu = CAR_SPOTS.find(c => c.mine);   // close to any side of your ute (it's parked between two others, so the nose and tray are the way in)
+  const mu = campL(CAR_SPOTS.find(c => c.mine));   // close to any side of your ute (it's parked between two others, so the nose and tray are the way in)
   if (shiftStart && wStage === 1 && Math.hypot(Math.max(mu.x - wp.x, 0, wp.x - mu.x - mu.w), Math.max(mu.y - wp.y, 0, wp.y - mu.y - mu.h)) < 16) { toUte(); return; }
   if (wStage === 1 && !shiftStart) CAMP_DOORS.forEach((d, i) => {
-    if (!atDoor(d, wp)) return;
+    if (!atDoor(campL(d), wp)) return;
     if (i === wRoom) { wStage = 2; state = 'walkend'; ptrs.clear(); syncBtns(); }
     else if (!wWrong) { wWrong = 1.2; flash(`Room ${d.name} - not yours`); }
   });
@@ -4989,12 +5024,12 @@ function planFolkRoutes() {
 }
 function campCrowd(t) {
   const out = [];
-  if (!FOLK_ROUTES) FOLK_ROUTES = planFolkRoutes();
+  if (!FOLK_ROUTES || campRoutesStale) { FOLK_ROUTES = planFolkRoutes(); campRoutesStale = false; }
   FOLK_ROUTES.forEach(([pts, sp, look, pose, off], i) => { const r = routeAt(pts, t * sp + off * sp, 4 + i % 3); out.push({ x: r.x, y: r.y, o: { ...FOLK_LOOKS[look], dir: r.dir, walk: r.walk, ph: t * 9 + i, pose: r.walk || pose === 'pack' ? pose : (pose === 'bag' ? 'bag' : null) } }); });
   // wet mess: everyone sits at the picnic tables, drinking, chatting, and now and then turning to the footy on the TV
   let n = 0;
   const seat = (x, y, face, k) => { const watch = Math.sin(t * .23 + k * 1.9) > .55, tv = Math.atan2(1103 - y, 815 - x);
-    out.push({ x, y, o: { ...FOLK_LOOKS[(k + 3) % FOLK_LOOKS.length], sit: 1, dir: watch ? face + Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(tv - face), Math.cos(tv - face)))) : face + Math.sin(t * .4 + k * 2) * .35,
+    out.push({ x, y, g: 'mess', o: { ...FOLK_LOOKS[(k + 3) % FOLK_LOOKS.length], sit: 1, dir: watch ? face + Math.max(-1.2, Math.min(1.2, Math.atan2(Math.sin(tv - face), Math.cos(tv - face)))) : face + Math.sin(t * .4 + k * 2) * .35,
       pose: k % 4 === 3 ? null : 'drink', t: t + k * 2.3, can: ['#c9302c', '#2a6d2a', '#d8b24a'][k % 3] } }); };
   MESS_SMALL.forEach(([tx, ty], i) => [[0, 2], [1, 3, 0], [2, 0], [3, 1]][i].forEach(side => { const a = side * Math.PI / 2; seat(tx + Math.cos(a) * 15, ty + Math.sin(a) * 15, a + Math.PI, n++); }));
   for (const dy of [-21, 0, 21]) for (const sx of [-1, 1]) seat(MESS_BIG.x + sx * 15, MESS_BIG.y + dy, sx > 0 ? Math.PI : 0, n++);
@@ -5015,10 +5050,18 @@ function campCrowd(t) {
     else if (k === 1 - s) { const [nx, ny] = spot(k, u < 5.4 ? t * .7 : 0); x = nx + (u > 5.4 ? 0 : 8 * Math.sin(t)); y = ny; dir = Math.atan2(ball[1] - y, ball[0] - x); }
     else if (k === 2) { x = sx + (hoop.x - sx) * .3 + 4; y = sy + (hoop.y - sy) * .3; dir = Math.atan2(sy - y, sx - x); walk = Math.abs(Math.sin(t * 2)) > .3; }   // defender marks the shooter
     else { x = 825 + 30 * Math.cos(t * .6); y = 1400 + 8 * Math.sin(t * 1.2); dir = Math.atan2(ball[1] - y, ball[0] - x); }   // cutting round the arc
-    out.push({ x, y, o: { ...kit[k], stripe: null, pants: kit[k].shorts, shoes: '#f2f2f2', dir, walk, ph: t * 13 + k, pose } });
+    out.push({ x, y, g: 'court', o: { ...kit[k], stripe: null, pants: kit[k].shorts, shoes: '#f2f2f2', dir, walk, ph: t * 13 + k, pose } });
   }
   return { folk: out, ball };
 }
+// draw fn as if the camp group had been moved by (ox, oy): the camera shifts the other way, so culling and shading stay right
+let GOFF = [0, 0];
+function withOff(ox, oy, fn) {
+  if (!ox && !oy) return fn();
+  const c = wCam, g = GOFF; wCam = { ...c, x: c.x - ox, y: c.y - oy }; GOFF = [g[0] + ox, g[1] + oy];
+  try { return fn(); } finally { wCam = c; GOFF = g; }
+}
+const drawIn = (gid, fn) => { const [ox, oy] = campGOff(gid); withOff(ox, oy, fn); };
 function drawWalk() {
   const hx = Math.cos(wCamH), hy = Math.sin(wCamH);
   wCam = { x: wp.x - hx * 110, y: wp.y - hy * 110, hx, hy, rx: -hy, ry: hx };
@@ -5029,22 +5072,26 @@ function drawWalk() {
   for (let x = 0; x <= W; x += 8) { const a = x - wCamH * 260; ctx.lineTo(x, hor - 22 - 16 * Math.sin(a / 70) - 12 * Math.sin(a / 29 + 1.3) - 6 * Math.sin(a / 13)); }
   ctx.lineTo(W, hor + 1); ctx.fill(); rect(0, hor, W, H - hor, '#c8b18f');
   wFlat(-3000, -3000, 6922, 4700, '#b99a6e'); wFlat(-3000, 1690, 6922, 110, '#a9855f'); wFlat(-3000, 1800, 6922, 3000, '#b49a74');
-  for (const p of CAMP_PODS) {   // courtyards: watered green lawn with a red-dirt border, worn bare patches where everyone cuts across
+  for (const p of CAMP_PODS) drawIn(p.gid, () => {   // courtyards: watered green lawn with a red-dirt border, worn bare patches where everyone cuts across
     wFlat(p.x + POD_SIDE, p.y, POD_W - 2 * POD_SIDE, POD_H - POD_BOT, '#b4552f', .1);
     wFlat(p.x + POD_SIDE + 20, p.y + 6, POD_W - 2 * POD_SIDE - 40, POD_H - POD_BOT - 12, '#5f9a3e', .11);
     wFlat(p.x + POD_SIDE + 26 + p.dirt * 16, p.y + 18 + p.dirt * 14, 26, 20, '#a8946c', .12);
     wFlat(p.x + POD_SIDE + 30, p.y + 50 - p.dirt * 10, 14, 10, '#9c8a64', .12);
-  }
-  wFlat(632, 990, 156, 106, '#b4552f', .09);   // hub lawn's red-dirt border
-  wFlat(640, 998, 140, 90, '#5f9a3e', .1);   // hub lawn
-  for (const [x, y, w, h] of [[778, 1318, 94, 2], [778, 1490, 94, 2], [778, 1318, 2, 174], [870, 1318, 2, 174], [778, 1404, 94, 2]]) wFlat(x, y, w, h, '#fff', .2);
+  });
+  drawIn('lawn', () => {
+    wFlat(632, 990, 156, 106, '#b4552f', .09);   // hub lawn's red-dirt border
+    wFlat(640, 998, 140, 90, '#5f9a3e', .1);   // hub lawn
+  });
+  drawIn('court', () => { for (const [x, y, w, h] of [[778, 1318, 94, 2], [778, 1490, 94, 2], [778, 1318, 2, 174], [870, 1318, 2, 174], [778, 1404, 94, 2]]) wFlat(x, y, w, h, '#fff', .2); });
   for (const x of [30, 225, 420, 617]) { const L = x === 617 ? 480 : 1190; wFlat(x - 9, 270, 18, L, '#b4552f', .14); wFlat(x - 6, 270, 12, L, '#d4a58c', .15); for (let y = 290; y < 270 + L; y += 26) wFlat(x - 6, y, 12, .7, '#b98f78', .155); }   // pink concrete walkways between the pod columns, red dirt along their edges
   for (const y of POD_ROWS.slice(1)) { wFlat(-150, y - 33, 780, 16, '#b4552f', .14); wFlat(-150, y - 30, 780, 10, '#d4a58c', .15); }   // and between the rows
   wFlat(-150, 1450, 780, 10, '#d4a58c', .15); wFlat(540, 1450, 10, 280, '#d4a58c', .15);   // down to the crew bus
-  wFlat(BIG_PARK.x0, BIG_PARK.y0, BIG_PARK.x1 - BIG_PARK.x0, BIG_PARK.y1 - BIG_PARK.y0, '#4b4e52', .08);   // sealed car park
   wFlat(BIG_PARK.x1, 950, CAMP_W - BIG_PARK.x1 + 400, 60, '#8f7a5e', .07);                                        // access road off the east
-  for (const rx of BP_ROWS) { for (let k = 0; k <= 10; k++) wFlat(rx - 34, 821 + k * 30, 68, 1.4, '#e8e8e8', .1); wFlat(rx + 34, 821, 1.4, 300, '#e8e8e8', .1); }   // bay lines
-  for (const ax of [995, 1112]) for (let y = 830; y < 1130; y += 24) wFlat(ax - .8, y, 1.6, 12, '#f2c200', .1);   // driveway centre dashes
+  drawIn('park', () => {
+    wFlat(BIG_PARK.x0, BIG_PARK.y0, BIG_PARK.x1 - BIG_PARK.x0, BIG_PARK.y1 - BIG_PARK.y0, '#4b4e52', .08);   // sealed car park
+    for (const rx of BP_ROWS) { for (let k = 0; k <= 10; k++) wFlat(rx - 34, 821 + k * 30, 68, 1.4, '#e8e8e8', .1); wFlat(rx + 34, 821, 1.4, 300, '#e8e8e8', .1); }   // bay lines
+    for (const ax of [995, 1112]) for (let y = 830; y < 1130; y += 24) wFlat(ax - .8, y, 1.6, 12, '#f2c200', .1);   // driveway centre dashes
+  });
   wFlat(BUS_STOP.x0, BUS_STOP.y0, BUS_STOP.x1 - BUS_STOP.x0, BUS_STOP.y1 - BUS_STOP.y0, '#c9b59a', .055);   // gravel bus stop pull-off
   for (const [x0, y0, x1, y1] of CAMP_DIRT) {   // dirt road: windrows along the edges, red dirt, two darker wheel ruts
     const vert = y1 - y0 > x1 - x0;
@@ -5053,16 +5100,20 @@ function drawWalk() {
     for (const k of [.3, .7]) vert ? wFlat(x0 + (x1 - x0) * k - 2, y0, 4, y1 - y0, '#a5734d', .07) : wFlat(x0, y0 + (y1 - y0) * k - 2, x1 - x0, 4, '#a5734d', .07);
   }
   // lawn courtyard: mown stripes, garden edging and concrete paths linking the schedule office, shop & reception and dining room
-  for (let k = 0; k < 7; k++) wFlat(642 + k * 20, 1000, 10, 86, '#6aa646', .11);
-  wFlat(712, 1018, 60, 52, '#b19a72', .115); wFlat(730, 1036, 30, 24, '#a48c66', .118);   // the worn bare patch round the flagpoles and the rock
-  for (const [x, y, w, h] of [[640, 996, 140, 2], [640, 1086, 140, 2], [638, 996, 2, 92], [778, 996, 2, 92]]) wFlat(x, y, w, h, '#8a7a62', .12);
-  for (const [x, y, w, h] of [[663, 995, 14, 14], [663, 1003, 120, 12], [771, 972, 14, 43], [684, 1009, 13, 81]]) wFlat(x, y, w, h, '#d4a58c', .14);
+  drawIn('lawn', () => {
+    for (let k = 0; k < 7; k++) wFlat(642 + k * 20, 1000, 10, 86, '#6aa646', .11);
+    wFlat(712, 1018, 60, 52, '#b19a72', .115); wFlat(730, 1036, 30, 24, '#a48c66', .118);   // the worn bare patch round the flagpoles and the rock
+    for (const [x, y, w, h] of [[640, 996, 140, 2], [640, 1086, 140, 2], [638, 996, 2, 92], [778, 996, 2, 92]]) wFlat(x, y, w, h, '#8a7a62', .12);
+    for (const [x, y, w, h] of [[663, 995, 14, 14], [663, 1003, 120, 12], [771, 972, 14, 43], [684, 1009, 13, 81]]) wFlat(x, y, w, h, '#d4a58c', .14);
+  });
   for (const [x0, y0, w, h] of [[624, 760, 12, 225], [883, 830, 10, 300]]) { wFlat(x0, y0, w, h, '#3b2c22', .13); for (let k = 0; k < 3; k++) wFlat(x0 + 2 + k * 3.5, y0, .5, h, '#151515', .135); }   // mulch garden beds with black drip lines
-  for (const v of CAMP_VERANDAS) { const ex = v.nx * 18, ey = v.ny * 18; wPoly([[v.x1, v.y1, .3], [v.x2, v.y2, .3], [v.x2 + ex, v.y2 + ey, .3], [v.x1 + ex, v.y1 + ey, .3]], '#d2a48b'); }
-  const ents = [], add = (x, y, fn) => { const f = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (Math.abs(lat) < f * .72 + 140) ents.push({ f, fn }); };   // skip things well off to the side
+  for (const v of CAMP_VERANDAS) drawIn(campGid((v.x1 + v.x2) / 2, (v.y1 + v.y2) / 2), () => { const ex = v.nx * 18, ey = v.ny * 18; wPoly([[v.x1, v.y1, .3], [v.x2, v.y2, .3], [v.x2 + ex, v.y2 + ey, .3], [v.x1 + ex, v.y1 + ey, .3]], '#d2a48b'); });
+  // gid: the layout group the piece belongs to (found from where it stands if not given; 'none' = fixed, e.g. people walking about)
+  const ents = [], add = (x, y, fn, gid) => { const [ox, oy] = campGOff(gid || campGid(x, y)); x += ox; y += oy;
+    const f = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (Math.abs(lat) < f * .72 + 140) ents.push({ f, fn: ox || oy ? () => withOff(ox, oy, fn) : fn }); };   // skip things well off to the side
   const [kx, ky, kw, kh] = CAMP_BIG.kitchen, [mx, my, mw, mh] = CAMP_BIG.mess, [ox, oy, ow, oh] = CAMP_BIG.office;
   // a building between the chase camera and the walker is drawn see-through so you never lose sight of yourself
-  const blocksView = (x, y, w, h) => { for (let t = .05; t < .97; t += .04) { const px = wCam.x + (wp.x - wCam.x) * t, py = wCam.y + (wp.y - wCam.y) * t; if (px > x - 4 && px < x + w + 4 && py > y - 4 && py < y + h + 4) return true; } return false; };
+  const blocksView = (x, y, w, h) => { for (let t = .05; t < .97; t += .04) { const px = wCam.x + (wp.x - GOFF[0] - wCam.x) * t, py = wCam.y + (wp.y - GOFF[1] - wCam.y) * t; if (px > x - 4 && px < x + w + 4 && py > y - 4 && py < y + h + 4) return true; } return false; };
   const ghost = (x, y, w, h, fn) => () => { const g = blocksView(x, y, w, h); if (g) ctx.globalAlpha = .28; fn(); ctx.globalAlpha = 1; };
   const near2 = (x, y, r = 240) => Math.hypot(x - wCam.x, y - wCam.y) < r;
   for (const b of [...CAMP_WINGS, ...CAMP_DECOR]) add(b.x + b.w / 2, b.y + b.h / 2, ghost(b.x, b.y, b.w, b.h, () => {
@@ -5135,14 +5186,14 @@ function drawWalk() {
     wText('DINING ROOM', x - 1, y, 42.8, 5, '#fff');
     ctx.globalAlpha = 1;
   });
-  const goal = role === 'mech' ? (mStage === 0 ? { x: KITCHEN_DOOR.x - 6, y: KITCHEN_DOOR.y, nx: -1, ny: 0 } : { x: MECH_BUS_WAIT.x + 12, y: MECH_BUS_WAIT.y, nx: -1, ny: 0 }) : wStage === 0 ? OFFICE_DOOR : wStage === 1 ? (shiftStart ? YOUR_UTE : CAMP_DOORS[wRoom]) : null;
-  if (goal) add(goal.x + goal.nx * 12, goal.y + goal.ny * 12, () => {   // glowing beacon over the target door
+  const goal = role === 'mech' ? (mStage === 0 ? { x: campL(KITCHEN_DOOR).x - 6, y: campL(KITCHEN_DOOR).y, nx: -1, ny: 0 } : { x: MECH_BUS_WAIT.x + 12, y: MECH_BUS_WAIT.y, nx: -1, ny: 0 }) : wStage === 0 ? campL(OFFICE_DOOR) : wStage === 1 ? campL(shiftStart ? YOUR_UTE : CAMP_DOORS[wRoom]) : null;
+  if (goal) add(goal.x + goal.nx * 12, goal.y + goal.ny * 12, () => {   // glowing beacon over the target door (already in moved coordinates)
     const b = wCamPt(goal.x + goal.nx * 12, goal.y + goal.ny * 12, 0), t = wCamPt(goal.x + goal.nx * 12, goal.y + goal.ny * 12, 140);
     if (b[1] < WNEAR || t[1] < WNEAR) return;
     const [bx, by] = wProj(b), [tx, ty] = wProj(t), w = 9 * WF / b[1], g = ctx.createLinearGradient(0, by, 0, ty);
     g.addColorStop(0, `rgba(255,240,90,${.55 + Math.sin(wT * 6) * .15})`); g.addColorStop(1, 'rgba(255,240,90,0)');
     ctx.fillStyle = g; ctx.fillRect(bx - w, ty, w * 2, by - ty);
-  });
+  }, 'none');
   CAMP_VERANDAS.forEach(v => {   // covered concrete verandah with posts and a see-through roof so the doors stay visible
     const L = Math.hypot(v.x2 - v.x1, v.y2 - v.y1), mx = (v.x1 + v.x2) / 2 + v.nx * 9, my = (v.y1 + v.y2) / 2 + v.ny * 9, ex = v.nx * 18, ey = v.ny * 18;
     add(mx, my, () => {
@@ -5231,7 +5282,7 @@ function drawWalk() {
     for (const [ox, oy, z, r] of [[0, 0, 16, 12], [-7, 3, 20, 9], [7, -3, 22, 9], [2, 1, 28, 8]]) campOval(tx + ox, ty + oy, z + 3, r, r, 4.5, '#7d8a5e');
   });
   // wet mess: slab, back wall with bar, fridges and TV, posts, picnic tables, and a see-through roof over everyone
-  wFlat(MESS.x0, MESS.y0, MESS.x1 - MESS.x0, MESS.y1 - MESS.y0, '#bdb6a6', .12);
+  drawIn('mess', () => wFlat(MESS.x0, MESS.y0, MESS.x1 - MESS.x0, MESS.y1 - MESS.y0, '#bdb6a6', .12));
   add(815, 1100, () => {
     wBox(815, 1100.5, 120, 3, 0, 46, '#cfc8b8', '#bdb6a6');                                         // back wall
     for (const fx of [772, 858]) { wBox(fx, 1104.5, 16, 5, 0, 30, '#d9dde0', '#eef0f2'); wPoly([[fx - 6, 1107.1, 3], [fx + 6, 1107.1, 3], [fx + 6, 1107.1, 28], [fx - 6, 1107.1, 28]], '#4f7f99');
@@ -5253,14 +5304,14 @@ function drawWalk() {
     for (const sx of [-1, 1]) wBox(MESS_BIG.x + sx * 14, MESS_BIG.y, 5, MESS_BIG.len, 7.5, 9, wood, woodTop);
     wBox(MESS_BIG.x, MESS_BIG.y, 16, MESS_BIG.len, 13, 14.5, wood, woodTop);
   });
-  { const cs = [[MESS.x0, MESS.y0], [MESS.x1, MESS.y0], [MESS.x1, MESS.y1], [MESS.x0, MESS.y1]], fmin = Math.min(...cs.map(([x, y]) => (x - wCam.x) * hx + (y - wCam.y) * hy));
-    ents.push({ f: fmin - 1, fn: () => {   // roof last, so everyone underneath shows through it
+  { const cs = [[MESS.x0, MESS.y0], [MESS.x1, MESS.y0], [MESS.x1, MESS.y1], [MESS.x0, MESS.y1]], [mox, moy] = campGOff('mess'), fmin = Math.min(...cs.map(([x, y]) => (x + mox - wCam.x) * hx + (y + moy - wCam.y) * hy));
+    ents.push({ f: fmin - 1, fn: () => withOff(mox, moy, () => {   // roof last, so everyone underneath shows through it
       wPoly(cs.map(([x, y]) => [x, y, 44]), 'rgba(200,206,210,.38)');
       for (const y of [MESS.y0, MESS.y1]) wBox(815, y, 122, 2, 42, 46, '#2f6f3f', '#3f7f4f');
       for (const x of [MESS.x0, MESS.x1]) wBox(x, 1195, 2, 192, 42, 46, '#2f6f3f', '#3f7f4f');
       wText('WET MESS', 815, MESS.y1 + 1, 49, 9, '#fff');
-    } }); }
-  add(735, 1196, () => wBox(735, 1196, 10, 6, 0, 6, '#1d5fb4', '#f4f4f4'));   // esky
+    }) }); }
+  add(735, 1196, () => wBox(735, 1196, 10, 6, 0, 6, '#1d5fb4', '#f4f4f4'), 'mess');   // esky
   add(752, 1270, () => wBox(752, 1270, 5, 5, 0, 9, '#2f6f3f', '#3f7f4f'));    // bin
   // basketball hoops: pole, backboard with its square, rim and net
   for (const h of HOOPS) add(h.x, h.pole, ghost(h.x - 15, Math.min(h.pole, h.by) - 4, 30, Math.abs(h.by - h.pole) + 8, () => {
@@ -5278,7 +5329,7 @@ function drawWalk() {
     ctx.strokeStyle = '#e2601c'; ctx.lineWidth = 2; ctx.beginPath(); top.forEach((q, i) => { const [qx, qy] = wProj(q); i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy); }); ctx.closePath(); ctx.stroke();
   }));
   // key and arc lines on the court
-  for (const h of HOOPS) { const s2 = Math.sign(h.y - h.pole), y0 = h.y - s2 * 7; wFlat(h.x - 16, Math.min(y0, y0 + s2 * 52), 32, 52, 'rgba(198,40,40,.45)', .15); }
+  drawIn('court', () => { for (const h of HOOPS) { const s2 = Math.sign(h.y - h.pole), y0 = h.y - s2 * 7; wFlat(h.x - 16, Math.min(y0, y0 + s2 * 52), 32, 52, 'rgba(198,40,40,.45)', .15); } });
   // crew bus parked on the camp road: people with bags head between it and the room blocks
   add(600, 1787, () => { wBox(600, 1787, 120, 26, 4, 36, '#f2f2f2', '#dfe3e6'); wBox(600, 1787, 116, 26.4, 20, 30, '#2a4554', '#2a4554'); wBox(600, 1787, 120, 26.6, 12, 15, '#1d5fb4', '#1d5fb4');
     for (const bx of [560, 640]) for (const s2 of [-1, 1]) wWheel(bx, 1787 + s2 * 12, 5, 3); wText('CREW BUS', 600, 1774, 38, 7, '#1d5fb4'); });   // parked on the verge, off the road
@@ -5329,7 +5380,7 @@ function drawWalk() {
   const HT = loopTimes(HIACE_LOOP, 70);
   [['#1d5fb4', 0], ['#2f7a46', .5]].forEach(([col, ph], v) => {
     const tv = wT + ph * HT.total, r = loopAt(HIACE_LOOP, 70, tv);
-    const d = (r.x - wCam.x) * hx + (r.y - wCam.y) * hy; if (d > -40 && d < 900) add(r.x, r.y, () => hiaceModel(r.x, r.y, r.dir, col));
+    const d = (r.x - wCam.x) * hx + (r.y - wCam.y) * hy; if (d > -40 && d < 900) add(r.x, r.y, () => hiaceModel(r.x, r.y, r.dir, col), 'none');
     // passengers: the van stops at the kerb for 8 s; two climb out of the sliding door and walk into the wet mess,
     // two who walked over from the mess and waited at the kerb climb in
     const ta = HT.arrive[HIACE_STOP], u = (((tv - ta) % HT.total) + HT.total) % HT.total, U = u > HT.total / 2 ? u - HT.total : u;   // time since this van pulled up (negative = still coming)
@@ -5346,17 +5397,17 @@ function drawWalk() {
   add(1022, 1146, () => { wBox(1022, 1146, 1.6, 1.6, 0, 30, '#7a848b', '#7a848b'); wBox(1022, 1146, 18, 2, 24, 32, '#2f7a46', '#2f7a46'); wText('CAMP EXIT', 1022, 1145, 28, 5.5, '#fff'); });
   for (const [lx, ly] of BP_LIGHTS) add(lx, ly, () => { wBox(lx, ly, 2.2, 2.2, 0, 70, '#7a848b', '#8a949b'); wBox(lx, ly, 10, 4, 70, 72, '#3a3f44', '#fff8d0'); });
   add(BIG_PARK.x0 + 6, 970, () => { wBox(BIG_PARK.x0 + 6, 970, 2, 2, 0, 40, '#7a848b', '#7a848b'); wBox(BIG_PARK.x0 + 6, 970, 2.5, 34, 40, 52, '#1d5fb4', '#1d5fb4'); wText('CAR PARK', BIG_PARK.x0 + 5, 970, 46, 7, '#fff'); });
-  function folkAt(x, y, o) { const d = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(x, y, () => campHuman(x, y, false, false, { ...o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' })); }
+  function folkAt(x, y, o) { const d = (x - wCam.x) * hx + (y - wCam.y) * hy, lat = (x - wCam.x) * -hy + (y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(x, y, () => campHuman(x, y, false, false, { ...o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' }), 'none'); }
   const crowd = campCrowd(wT);
-  for (const f of crowd.folk) { const d = (f.x - wCam.x) * hx + (f.y - wCam.y) * hy, lat = (f.x - wCam.x) * -hy + (f.y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(f.x, f.y, () => campHuman(f.x, f.y, false, false, { ...f.o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' })); }
-  add(crowd.ball[0], crowd.ball[1], () => campOval(crowd.ball[0], crowd.ball[1], crowd.ball[2], 1.7, 1.7, 1.7, '#e2701c'));
+  for (const f of crowd.folk) { const d = (f.x - wCam.x) * hx + (f.y - wCam.y) * hy, lat = (f.x - wCam.x) * -hy + (f.y - wCam.y) * hx; if (d < 700 && Math.abs(lat) < d * .62 + 40) add(f.x, f.y, () => campHuman(f.x, f.y, false, false, { ...f.o, scale: .7, lod: d > 230 ? 'low' : d > 55 ? 'mid' : 'hi' }), f.g || 'none'); }
+  add(crowd.ball[0], crowd.ball[1], () => campOval(crowd.ball[0], crowd.ball[1], crowd.ball[2], 1.7, 1.7, 1.7, '#e2701c'), 'court');
   for (const [bx, by, a] of [[728, 1040, Math.PI], [748, 1068, -Math.PI / 2]]) add(bx, by, () => {   // courtyard benches facing the tree
     const c = Math.cos(a), sn = Math.sin(a), Pt = (u, v) => [bx + u * c - v * sn, by + u * sn + v * c];
     for (const u of [-6, 6]) { const [lx, ly] = Pt(u, 0); wBox(lx, ly, 1.2, 1.2, 0, 4, '#3a3f44', '#3a3f44'); }
     const [sx, sy] = Pt(0, 0); wBox(sx, sy, Math.abs(c) * 16 + Math.abs(sn) * 5, Math.abs(sn) * 16 + Math.abs(c) * 5, 4, 5.2, '#8a5a34', '#a06a3e');
     const [kx, ky] = Pt(0, 2.6); wBox(kx, ky, Math.abs(c) * 16 + Math.abs(sn) * 1, Math.abs(sn) * 16 + Math.abs(c) * 1, 5.2, 10, '#8a5a34', '#a06a3e');
   });
-  add(wp.x, wp.y, () => campHuman(wp.x, wp.y, false, true));
+  add(wp.x, wp.y, () => campHuman(wp.x, wp.y, false, true), 'none');
   ents.sort((p, q) => q.f - p.f);
   for (const e of ents) if (e.f > -40 && e.f < 1100) e.fn();
   const fog = ctx.createLinearGradient(0, hor, 0, hor + 90); fog.addColorStop(0, 'rgba(217,230,242,.9)'); fog.addColorStop(1, 'rgba(217,230,242,0)');
@@ -6666,6 +6717,136 @@ function drawWorkshop() {
   else text('V: change view', 10, 82, 11, '#ccc', 'left');
 }
 
+// ---------- camp map: top-down layout editor. Drag any building or room block; the 3D camp follows. ----------
+// Saved in localStorage.oreCampLayout as { groupId: [dx, dy] } offsets from the original layout.
+const CE_MAP = [0, 60, W, 590], CE_SNAP = 5;
+const CE_BACK = [14, 12, 84, 36], CE_ZOUT = [W - 104, 12, 42, 36], CE_ZIN = [W - 56, 12, 42, 36];
+const CE_RESET = [10, 674, 110, 38], CE_RESETALL = [128, 674, 110, 38], CE_COPY = [246, 674, 108, 38], CE_WALK = [362, 674, 108, 38];
+let ce = null;   // { s: scale, cx, cy: world point at the map centre, sel, drag, pan, msg, msgT }
+function openCampEdit() {
+  const s0 = Math.min(CE_MAP[2] / (CAMP_W - CAMP_X0 + 40), CE_MAP[3] / (CAMP_H + 40));
+  ce = { s0, s: s0, cx: (CAMP_X0 + CAMP_W) / 2, cy: CAMP_H / 2, sel: null, drag: null, pan: null, msg: '', msgT: 0 };
+  state = 'campedit'; ptrs.clear(); syncBtns();
+}
+const ceToScr = (x, y) => [CE_MAP[0] + CE_MAP[2] / 2 + (x - ce.cx) * ce.s, CE_MAP[1] + CE_MAP[3] / 2 + (y - ce.cy) * ce.s];
+const ceToWorld = (sx, sy) => [ce.cx + (sx - CE_MAP[0] - CE_MAP[2] / 2) / ce.s, ce.cy + (sy - CE_MAP[1] - CE_MAP[3] / 2) / ce.s];
+const ceRect = g => { const [ox, oy] = campGOff(g.id); return [g.x + ox, g.y + oy, g.w, g.h]; };
+const ceOverlap = (a, b, i = 4) => a[0] + i < b[0] + b[2] - i && b[0] + i < a[0] + a[2] - i && a[1] + i < b[1] + b[3] - i && b[1] + i < a[1] + a[3] - i;   // a little give: the lawn already brushes the dining room and shop
+const ceClashes = g => { const r = ceRect(g); return CAMP_GROUPS.some(o => o !== g && ceOverlap(r, ceRect(o))); };
+function ceHit(x, y) {   // smallest group under the point wins, so a container on the lawn edge can still be picked up
+  let best = null;
+  for (const g of CAMP_GROUPS) { const [gx, gy, gw, gh] = ceRect(g), pad = 3 / ce.s; if (x > gx - pad && x < gx + gw + pad && y > gy - pad && y < gy + gh + pad && (!best || gw * gh < best.w * best.h)) best = g; }
+  return best;
+}
+function ceSetOff(g, dx, dy) {   // snap, and keep the whole footprint inside the camp fence
+  dx = Math.round(dx / CE_SNAP) * CE_SNAP; dy = Math.round(dy / CE_SNAP) * CE_SNAP;
+  dx = Math.max(CAMP_X0 + 10 - g.x, Math.min(CAMP_W - 10 - g.x - g.w, dx)); dy = Math.max(10 - g.y, Math.min(CAMP_H - 10 - g.y - g.h, dy));
+  campLay[g.id] = [dx, dy];
+}
+function ceFlash(m) { ce.msg = m; ce.msgT = 2.5; }
+function ceZoom(k, sx = CE_MAP[0] + CE_MAP[2] / 2, sy = CE_MAP[1] + CE_MAP[3] / 2) {
+  const [wx, wy] = ceToWorld(sx, sy); ce.s = Math.max(ce.s0, Math.min(ce.s0 * 6, ce.s * k));
+  const [nx, ny] = ceToWorld(sx, sy); ce.cx += wx - nx; ce.cy += wy - ny;
+}
+function ceClose() { campSaveLayout(); ce = null; state = 'menu'; menuPage = 'home'; }
+function ceDown(e, p) {
+  SFX.click();
+  if (inR(p, CE_BACK)) { ceClose(); return; }
+  if (inR(p, CE_ZIN)) { ceZoom(1.4); return; }
+  if (inR(p, CE_ZOUT)) { ceZoom(1 / 1.4); return; }
+  if (inR(p, CE_RESET)) { if (ce.sel) { delete campLay[ce.sel.id]; campSaveLayout(); ceFlash(ce.sel.name + ' back where it was'); } else ceFlash('Tap a building first'); return; }
+  if (inR(p, CE_RESETALL)) { if (ce.armAll > 0) { campLay = {}; campSaveLayout(); ce.armAll = 0; ceFlash('Whole camp back to the original layout'); } else { ce.armAll = 2.5; ceFlash('Tap RESET ALL again to confirm'); } return; }
+  if (inR(p, CE_COPY)) { const j = JSON.stringify(campLay); try { navigator.clipboard.writeText(j); ceFlash('Layout copied to the clipboard'); } catch (er) { ceFlash('Copy failed - see the console'); } console.log('oreCampLayout', j); return; }
+  if (inR(p, CE_WALK)) { campSaveLayout(); if (!nameIn.value.trim() && !playerName) { ce = null; state = 'menu'; needName(); return; } if (!nameIn.value.trim()) nameIn.value = playerName; ce = null; startAtCamp(); return; }
+  if (!inR(p, CE_MAP)) return;
+  cv.setPointerCapture(e.pointerId);
+  const [wx, wy] = ceToWorld(p.x, p.y), g = ceHit(wx, wy);
+  if (g) { const [ox, oy] = campGOff(g.id); ce.sel = g; ce.drag = { id: e.pointerId, g, wx, wy, ox, oy }; }
+  else { ce.pan = { id: e.pointerId, sx: p.x, sy: p.y, cx: ce.cx, cy: ce.cy }; ce.sel = null; }
+}
+function ceMove(e) {
+  if (!ce) return; const p = cpos(e);
+  if (ce.drag && ce.drag.id === e.pointerId) { const [wx, wy] = ceToWorld(p.x, p.y), d = ce.drag; ceSetOff(d.g, d.ox + wx - d.wx, d.oy + wy - d.wy); }
+  else if (ce.pan && ce.pan.id === e.pointerId) { ce.cx = ce.pan.cx - (p.x - ce.pan.sx) / ce.s; ce.cy = ce.pan.cy - (p.y - ce.pan.sy) / ce.s; }
+}
+function ceUp(e) {
+  if (!ce) return;
+  if (ce.drag && ce.drag.id === e.pointerId) { campSaveLayout(); if (ceClashes(ce.drag.g)) ceFlash('Overlapping another building - shown in red'); ce.drag = null; }
+  if (ce.pan && ce.pan.id === e.pointerId) ce.pan = null;
+}
+function ceKey(code) {
+  if (code === 'Escape' || code === 'Backspace') { ceClose(); return; }
+  if (code === 'Equal' || code === 'NumpadAdd') { ceZoom(1.4); return; }
+  if (code === 'Minus' || code === 'NumpadSubtract') { ceZoom(1 / 1.4); return; }
+  if (code === 'Tab') { const i = ce.sel ? CAMP_GROUPS.indexOf(ce.sel) : -1; ce.sel = CAMP_GROUPS[(i + 1) % CAMP_GROUPS.length]; return; }
+  const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[code];
+  if (mv && ce.sel) { const [ox, oy] = campGOff(ce.sel.id), st = keys.ShiftLeft || keys.ShiftRight ? 25 : CE_SNAP; ceSetOff(ce.sel, ox + mv[0] * st, oy + mv[1] * st); campSaveLayout(); return; }
+  if (code === 'KeyR' && ce.sel) { delete campLay[ce.sel.id]; campSaveLayout(); ceFlash(ce.sel.name + ' back where it was'); }
+}
+function drawCampEdit() {
+  const dt = frameDt || .016; ce.msgT -= dt; if (ce.armAll > 0) ce.armAll -= dt;
+  rect(0, 0, W, H, '#1a222b');
+  ctx.save(); ctx.beginPath(); ctx.rect(...CE_MAP); ctx.clip();
+  rect(...CE_MAP, '#b99a6e');
+  const R2 = (x, y, w, h, col, ox = 0, oy = 0) => { const [sx, sy] = ceToScr(x + ox, y + oy); ctx.fillStyle = col; ctx.fillRect(sx, sy, w * ce.s, h * ce.s); };
+  { const [ax, ay] = ceToScr(CAMP_X0, 0); ctx.strokeStyle = 'rgba(80,50,30,.7)'; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(ax, ay, (CAMP_W - CAMP_X0) * ce.s, CAMP_H * ce.s); ctx.setLineDash([]); }   // camp fence
+  // fixed ground: walkways, roads, bus stop, garden beds
+  for (const x of [30, 225, 420, 617]) R2(x - 6, 270, 12, x === 617 ? 480 : 1190, '#d4a58c');
+  for (const y of POD_ROWS.slice(1)) R2(-150, y - 30, 780, 10, '#d4a58c');
+  R2(-150, 1450, 780, 10, '#d4a58c'); R2(540, 1450, 10, 280, '#d4a58c');
+  R2(BIG_PARK.x1, 950, CAMP_W - BIG_PARK.x1 + 400, 60, '#8f7a5e');
+  for (const [x0, y0, x1, y1] of CAMP_DIRT) R2(x0, y0, x1 - x0, y1 - y0, '#b9845a');
+  R2(BUS_STOP.x0, BUS_STOP.y0, BUS_STOP.x1 - BUS_STOP.x0, BUS_STOP.y1 - BUS_STOP.y0, '#c9b59a');
+  for (const [x0, y0, w, h] of [[624, 760, 12, 225], [883, 830, 10, 300]]) R2(x0, y0, w, h, '#3b2c22');
+  R2(540, 1774, 120, 26, '#f2f2f2');
+  // groups, big ones first so small ones sit on top
+  const order = [...CAMP_GROUPS].sort((a, b) => b.w * b.h - a.w * a.h);
+  for (const g of order) {
+    const [ox, oy] = campGOff(g.id), [gx, gy] = ceToScr(g.x + ox, g.y + oy), gw = g.w * ce.s, gh = g.h * ce.s;
+    if (g.kind === 'pod') {
+      const p = CAMP_PODS[+g.id.slice(3)];
+      R2(p.x + POD_SIDE, p.y, POD_W - 2 * POD_SIDE, POD_H - POD_BOT, '#b4552f', ox, oy); R2(p.x + POD_SIDE + 20, p.y + 6, POD_W - 2 * POD_SIDE - 40, POD_H - POD_BOT - 12, '#5f9a3e', ox, oy);
+      for (const b of CAMP_WINGS) if (b.x >= g.x && b.x < g.x + g.w && b.y >= g.y && b.y < g.y + g.h) R2(b.x, b.y, b.w, b.h, b.special ? '#c9bd98' : '#e4d9bb', ox, oy);
+    } else if (g.kind === 'park') {
+      R2(g.x, g.y, g.w, g.h, g.col, ox, oy);
+      for (const u of BP_UTES) R2(u.x - 20, u.y - 9, 40, 18, '#eef0f0', ox, oy);
+      if (AMB) R2(AMB.x - 30, AMB.y - 12, 60, 24, '#f2d400', ox, oy);
+      R2(MY_BAY.x - 20, MY_BAY.y - 9, 40, 18, '#ffb347', ox, oy);
+    } else if (g.kind === 'court') {
+      R2(g.x, g.y, g.w, g.h, '#8f7a5e', ox, oy); R2(778, 1318, 94, 174, '#7a4a3a', ox, oy);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; const [cx0, cy0] = ceToScr(778 + ox, 1318 + oy); ctx.strokeRect(cx0, cy0, 94 * ce.s, 174 * ce.s); ctx.beginPath(); ctx.moveTo(cx0, cy0 + 87 * ce.s); ctx.lineTo(cx0 + 94 * ce.s, cy0 + 87 * ce.s); ctx.stroke();
+    } else if (g.kind === 'lawn') {
+      R2(g.x, g.y, g.w, g.h, '#b4552f', ox, oy); R2(640, 998, 140, 90, g.col, ox, oy);
+      for (const [fx, fy] of HUB_FLAGS) R2(fx - 2, fy - 2, 4, 4, '#fff', ox, oy); R2(HUB_ROCK.x - 6, HUB_ROCK.y - 5, 12, 10, '#8d9196', ox, oy);
+      const [tx, ty] = ceToScr(670 + ox, 1040 + oy); ctx.fillStyle = '#4f7a3a'; ctx.beginPath(); ctx.arc(tx, ty, 9 * ce.s, 0, 7); ctx.fill();
+    } else if (g.kind === 'mess') {
+      R2(g.x, g.y, g.w, g.h, '#bdb6a6', ox, oy); R2(g.x, g.y, g.w, 4, g.col, ox, oy);
+      for (const [tx, ty] of MESS_SMALL) R2(tx - 10, ty - 10, 20, 20, '#a06a3e', ox, oy); R2(MESS_BIG.x - 8, MESS_BIG.y - MESS_BIG.len / 2, 16, MESS_BIG.len, '#a06a3e', ox, oy);
+    } else { R2(g.x, g.y, g.w, g.h, '#d2cfc6', ox, oy); R2(g.x, g.y, g.w, Math.min(g.h, 6), g.col, ox, oy); }
+    const clash = ceClashes(g), sel = ce.sel === g;
+    if (clash || sel) { ctx.strokeStyle = clash ? '#ff3b30' : '#ffe040'; ctx.lineWidth = sel ? 3 : 2; ctx.strokeRect(gx - 1, gy - 1, gw + 2, gh + 2); }
+    else if (ox || oy) { ctx.strokeStyle = 'rgba(255,224,64,.55)'; ctx.lineWidth = 1; ctx.strokeRect(gx - .5, gy - .5, gw + 1, gh + 1); }
+    // label: block letter for room pods, short name for the rest, when there is room for it
+    const lab = g.kind === 'pod' ? g.name.replace('Rooms ', '').replace(/(\D)\d+-\D(\d+)/, '$1 $2').split(' ')[0] + ' block' : g.name;
+    const fs = Math.max(8, Math.min(13, 9 * ce.s / ce.s0));
+    if (gw > fs * 3.2) { ctx.font = `bold ${fs}px sans-serif`; const tw = ctx.measureText(lab).width; if (tw < gw + 30) { ctx.fillStyle = 'rgba(10,16,24,.6)'; ctx.fillRect(gx + gw / 2 - tw / 2 - 3, gy + gh / 2 - fs * .75, tw + 6, fs * 1.4); text(lab, gx + gw / 2, gy + gh / 2 + fs * .35, fs, '#fff'); } }
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1; ctx.strokeRect(CE_MAP[0] + .5, CE_MAP[1] + .5, CE_MAP[2] - 1, CE_MAP[3] - 1);
+  // top bar
+  rrect(CE_BACK, 'rgba(8,18,30,.85)', 'rgba(255,255,255,.35)', 8, 1.5); text('‹ DONE', CE_BACK[0] + CE_BACK[2] / 2, CE_BACK[1] + 24, 15, '#fff');
+  text('CAMP MAP', W / 2, 30, 20, '#ff7a1a'); text('Drag a building to move it', W / 2, 48, 11, '#c8d2dc');
+  for (const [r, l] of [[CE_ZOUT, '−'], [CE_ZIN, '+']]) { rrect(r, 'rgba(8,18,30,.85)', 'rgba(255,255,255,.35)', 8, 1.5); text(l, r[0] + r[2] / 2, r[1] + 26, 22, '#fff'); }
+  // bottom panel
+  const g = ce.sel;
+  if (ce.msgT > 0) text(ce.msg, W / 2, 666, 13, '#ffe568');
+  else if (g) { const [ox, oy] = campGOff(g.id); text(`${g.name}   moved ${ox >= 0 ? '+' : ''}${ox}, ${oy >= 0 ? '+' : ''}${oy}${ceClashes(g) ? '   ⚠ overlapping' : ''}`, W / 2, 666, 13, ceClashes(g) ? '#ff8a80' : '#fff'); }
+  else text(isTouch ? 'Drag buildings · drag empty ground to pan' : 'Drag buildings · arrows nudge (Shift: 25) · Tab next · R reset · +/− zoom', W / 2, 666, 12, '#c8d2dc');
+  const btn = (r, l, on = true) => { rrect(r, on ? 'rgba(8,18,30,.9)' : 'rgba(8,18,30,.5)', on ? 'rgba(255,255,255,.4)' : 'rgba(255,255,255,.15)', 8, 1.5); text(l, r[0] + r[2] / 2, r[1] + 24, 13, on ? '#fff' : '#7d8893'); };
+  btn(CE_RESET, 'RESET', !!g); btn(CE_RESETALL, ce.armAll > 0 ? 'CONFIRM?' : 'RESET ALL', Object.keys(campLay).length > 0);
+  btn(CE_COPY, 'COPY JSON'); rrect(CE_WALK, '#ff7a1a', '#ffd0a8', 8, 1.5); text('WALK IT ›', CE_WALK[0] + CE_WALK[2] / 2, CE_WALK[1] + 24, 13, '#fff');
+}
+
 // ---------- home screen: pick who you are, then how your shift starts ----------
 // menuPage: 'home' (name + three role cards), 'driver' (where to start + difficulty), 'mech', 'water', 'scores', 'controls'
 let menuPage = 'home', menuSel = 0, driverStart = +(localStorage.oreStart ?? 1) || 0, nameEdit = false;
@@ -6681,7 +6862,7 @@ const DRIVER_STARTS = [
 const cardR = i => [36, 272 + i * 104, W - 72, 90];
 const startR = i => [36, 140 + i * 56, W - 72, 50];
 const chipR = i => [36 + i * ((W - 72) / 4), 452, (W - 72) / 4 - 8, 40];
-const BACK_R = [14, 14, 84, 34], GO_R = [60, 596, W - 120, 60], SCORES_R = [36, 620, (W - 84) / 2, 44], CTRL_R = [W / 2 + 6, 620, (W - 84) / 2, 44];
+const BACK_R = [14, 14, 84, 34], GO_R = [60, 596, W - 120, 60], SCORES_R = [36, 620, (W - 88) / 3, 44], CTRL_R = [36 + (W - 88) / 3 + 8, 620, (W - 88) / 3, 44], MAP_R = [36 + 2 * ((W - 88) / 3 + 8), 620, (W - 88) / 3, 44];
 const nameR = () => [W / 2 - 120, 196, 240, 38];
 function rrect(r, fill, stroke, rad = 10, lw = 2) { ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(r[0], r[1], r[2], r[3], rad); ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
 function needName() {   // every start needs a name: back to the home page with the box open if there isn't one
@@ -6708,6 +6889,7 @@ function menuTap(p) {
     for (let i = 0; i < MENU_CARDS.length; i++) if (inR(p, cardR(i))) { openCard(i); return; }
     if (inR(p, SCORES_R)) { menuPage = 'scores'; return; }
     if (inR(p, CTRL_R)) { menuPage = 'controls'; return; }
+    if (inR(p, MAP_R)) { nameIn.blur(); openCampEdit(); return; }
     nameIn.blur(); return;
   }
   if (inR(p, BACK_R)) { menuPage = 'home'; return; }
@@ -6720,6 +6902,7 @@ function menuTap(p) {
 function menuKey(code) {
   if (['Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'KeyW', 'KeyS'].includes(code)) SFX.click();
   if (code === 'KeyM') { setMute(SND.on); return; }
+  if (menuPage === 'home' && code === 'KeyC') { openCampEdit(); return; }
   if (menuPage === 'home') {
     if (code === 'ArrowDown' || code === 'KeyS') menuSel = (menuSel + 1) % 3;
     else if (code === 'ArrowUp' || code === 'KeyW') menuSel = (menuSel + 2) % 3;
@@ -6761,10 +6944,11 @@ function drawMenu() {
       text(c.t, r[0] + 110, r[1] + 40, 21, '#fff', 'left'); text(c.s, r[0] + 110, r[1] + 64, 13, '#c8d2dc', 'left');
       text('›', r[0] + r[2] - 22, r[1] + 56, 34, '#ff7a1a', 'center');
     });
-    rrect(SCORES_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🏆  SCORES', SCORES_R[0] + SCORES_R[2] / 2, SCORES_R[1] + 28, 16, '#fff');
-    rrect(CTRL_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🎮  CONTROLS', CTRL_R[0] + CTRL_R[2] / 2, CTRL_R[1] + 28, 16, '#fff');
+    rrect(SCORES_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🏆  SCORES', SCORES_R[0] + SCORES_R[2] / 2, SCORES_R[1] + 28, 15, '#fff');
+    rrect(CTRL_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🎮  CONTROLS', CTRL_R[0] + CTRL_R[2] / 2, CTRL_R[1] + 28, 15, '#fff');
+    rrect(MAP_R, 'rgba(8,18,30,.82)', 'rgba(255,255,255,.3)', 10, 1.5); text('🗺  CAMP MAP', MAP_R[0] + MAP_R[2] / 2, MAP_R[1] + 28, 15, '#fff');
     rrect(MUTE_R, 'rgba(8,18,30,.8)', 'rgba(255,255,255,.3)', 8, 1.5); text(SND.on ? '🔊' : '🔇', MUTE_R[0] + MUTE_R[2] / 2, MUTE_R[1] + 24, 17, '#fff');
-    if (!isTouch) text('↑↓ choose · Enter to open · M sound', W / 2, 698, 12, '#c8d2dc');
+    if (!isTouch) text('↑↓ choose · Enter to open · C camp map · M sound', W / 2, 698, 12, '#c8d2dc');
     return;
   }
   rrect(BACK_R, 'rgba(8,18,30,.85)', 'rgba(255,255,255,.35)', 8, 1.5); text('‹ BACK', BACK_R[0] + BACK_R[2] / 2, BACK_R[1] + 23, 15, '#fff');
@@ -6950,7 +7134,7 @@ function sceneChanged() {   // first time in each kind of scene: a short control
   }
 }
 function closeHelp() { if (helpCard) { helpSeen[helpCard.k] = 1; try { localStorage.oreSeen = JSON.stringify(helpSeen); } catch (e) {} helpCard = null; } }
-const playing = () => !['menu', 'over', 'win', 'shiftend', 'waterend', 'mechend', 'walkend', 'uteend'].includes(state);
+const playing = () => !['menu', 'campedit', 'over', 'win', 'shiftend', 'waterend', 'mechend', 'walkend', 'uteend'].includes(state);
 function overlayTap(p) {   // returns true when a tap was used by the help card or the clipboard
   if (helpCard || clip) SFX.click();
   if (helpCard) { closeHelp(); return true; }
@@ -7075,6 +7259,7 @@ function render() {
   else if (state === 'mechend') (mStage >= 14 ? drawMechDayEnd : drawMechEnd)();
   else if (state === 'walk' || state === 'walkend') drawWalk();
   else if (state === 'menu') drawMenu();
+  else if (state === 'campedit') drawCampEdit();
   else if (state === 'shiftend') drawShiftEnd();
 else {
     if (state === 'skyway') drawSkyway();
