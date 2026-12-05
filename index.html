@@ -2329,7 +2329,7 @@ function myMovers() {
   const inA = [P(1100, 40, { tp: 1 }), P(830, 1880), P(830, 1310), P(830, MY_STOP.y + 6, { stop: 2 }), P(790, 1236), P(725, 1150, { lk: 1 }), P(725, 1085, { stop: 7, lk: 1 }),
     P(725, 450, { lk: 1 }), P(752, 310), P(1040, 310), P(1100, 260, { lk: 1 }), P(1100, 120, { lk: 1 })];
   const out = [P(890, 1880, { tp: 1 }), P(1170, 60), P(1170, 300, { lk: 1 }), P(1140, 370), P(330, 370), P(260, 440), P(260, 600, { lk: 1 }), P(260, 650, { stop: 5, lk: 1, dust: 1 }),
-    P(260, 1110, { lk: 1 }), P(300, 1190), P(850, 1190), P(890, 1300, { lk: 1 }), P(890, 1800, { lk: 1 })];
+    P(260, 1110, { lk: 1 }), P(300, 1190), P(868, 1192), P(890, 1300), P(890, 1800, { lk: 1 })];
   const haul = [P(1100, 1140, { full: 1 }), P(1100, 170, { lk: 1 }), P(1135, 105, { empty: 1 }), P(1170, 170), P(1170, 1140, { lk: 1 }), P(1135, 1210)];   // dump trucks: up and down the haul road only
   const ldr = [P(1100, 1140), P(1100, 170, { lk: 1 }), P(1135, 105, { stop: 12 }), P(1170, 170), P(1170, 600, { lk: 1 }), P(1250, 652), P(1330, 690), P(1330, 740, { lk: 1 }),
     P(1330, 820, { stop: 25, lk: 1, park: 1 }), P(1330, 900, { lk: 1 }), P(1330, 962), P(1250, 985), P(1170, 1030), P(1170, 1140, { lk: 1 }), P(1135, 1210)];
@@ -2340,6 +2340,7 @@ function myMovers() {
     mk('ute', lv, 2, .5), mk('ute', lv, 6, .3), mk('water', lv, 4, .5)];
 }
 // collision circles of a mover, world units
+const MY_HALF = { rig: 11, dump: 26, loader: 20, water: 13, ute: 10 };   // half-width of each kind, for the look-ahead corridor
 function myMoverPts(m) {
   const s = Math.sin(m.h), c = Math.cos(m.h), at = (d, r) => ({ x: m.x + s * d, y: m.y - c * d, r });
   if (m.kind === 'rig') return rigPoints(m).map(p => ({ ...p, r: 11 }));
@@ -2375,14 +2376,23 @@ function myMoversUpdate(dt) {
     const fx = m.x + Math.sin(m.h) * reach, fy = m.y - Math.cos(m.h) * reach;
     const others = [...me, ...mine, ...all.filter((_, k) => k !== mi).flat()];
     const blocked = others.some(p => Math.hypot(p.x - fx, p.y - fy) < reach * .9 + (p.r || 10) || Math.hypot(p.x - m.x, p.y - m.y) < reach * .7 + (p.r || 10));
-    const forPlayer = me.concat(mine).some(p => Math.hypot(p.x - fx, p.y - fy) < reach * .9 + p.r + 10);
+    // the player gets a proper look: a lane-wide corridor ahead (longer the faster it's going, and swung toward where it's
+    // turning), plus a no-go ring round its whole body and trailers, so nothing noses, cuts or swings into you
+    const hw = MY_HALF[m.kind], look = reach + 26 + m.v * 1.6, aims = [m.h, Math.atan2(dx, -dy)], body = all[mi];
+    const alOf = p => (p.x - m.x) * Math.sin(m.h) - (p.y - m.y) * Math.cos(m.h), tail = Math.min(...body.map(alOf));   // someone sat behind the tail is not a reason to stop
+    const forPlayer = me.concat(mine).some(p => aims.some(a => { const ox = p.x - m.x, oy = p.y - m.y, al = ox * Math.sin(a) - oy * Math.cos(a), lat = ox * Math.cos(a) + oy * Math.sin(a);
+      return al > -4 && al < look && Math.abs(lat) < hw + p.r + 6; }) || (alOf(p) > tail + 6 && body.some(b => Math.hypot(p.x - b.x, p.y - b.y) < b.r + p.r + 5)));
     if (blocked && !forPlayer) { m.blk += dt; if (m.blk > 9) { m.free = 3; m.blk = 0; } } else m.blk = 0;
     m.free -= dt;
     let tv = m.hold > 0 || (blocked && (forPlayer || m.free <= 0)) ? 0 : Math.abs(diff) > .5 ? vSlow : vFast;
     if (g.stop && m.hold <= 0) tv = Math.min(tv, Math.max(3, d * .9));
     m.v += (tv - m.v) * Math.min(1, dt * 3);
     m.x += Math.sin(m.h) * m.v * dt; m.y -= Math.cos(m.h) * m.v * dt;
-    if (g.lk) { if (Math.abs(Math.sin(m.h)) < .3) m.x += (g.x - m.x) * Math.min(1, dt * 2.5); else m.y += (g.y - m.y) * Math.min(1, dt * 2.5); }
+    if (g.lk) {   // lane keeping only on a straight, square-on stretch and only once lined up with it: never a sideways jump mid-turn
+      const a = m.pts[(m.i + m.pts.length - 1) % m.pts.length];
+      if (Math.abs(g.x - a.x) < 8 && Math.abs(Math.sin(m.h)) < .2) m.x += (g.x - m.x) * Math.min(1, dt * 2.5);
+      else if (Math.abs(g.y - a.y) < 8 && Math.abs(Math.cos(m.h)) < .2) m.y += (g.y - m.y) * Math.min(1, dt * 2.5);
+    }
     if (m.j) { m.j[0].x = m.x - Math.sin(m.h) * HITCH * WK_SC; m.j[0].y = m.y + Math.cos(m.h) * HITCH * WK_SC; chainFollow(m.j, TRAILER_LEN * WK_SC); }
     m.spray = m.kind === 'water' && m.v > 4;
   });
@@ -2495,7 +2505,11 @@ function updateRomYard(dt) {
   const pts = myRigPts();
   if (pts.some(p => myHitStatic(p.x, p.y, 7))) return myCrash('Hit something! Watch your trailers on the turns', prev);
   if (pts.some(p => myOnBund(p.x, p.y, 3))) return myCrash('Into the windrow! Keep it between the bunds', prev);
-  if (Math.abs(rmy.v) > 1 && rmy.movers.some(m => myMoverPts(m).some(a => pts.some(b => Math.hypot(a.x - b.x, a.y - b.y) < a.r + 8)))) return myCrash('Collision with another vehicle!', prev);   // standing still, it's the other driver's job to wait
+  { // standing still, it's the other driver's job to wait; and you can always drive or back away from one you're touching
+    const gap = q => Math.min(...rmy.movers.map(m => Math.min(...myMoverPts(m).map(a => Math.min(...q.map(b => Math.hypot(a.x - b.x, a.y - b.y) - a.r - 8))))), 99);
+    const gNew = gap(pts);
+    if (Math.abs(rmy.v) > 1 && gNew < 0 && gNew < gap(rigPoints(prev)) - .01) return myCrash('Collision with another vehicle!', prev);
+  }
   // up the haul road onto the ROM pad at Finger 1: on to loading
   if (f.y < MY_PAD.y && f.x > MY_PAD.x0 && f.x < MY_PAD.x1) {
     if (rmy.fuel < .95) { myCrash('Low on fuel: fill up at the bowsers before you load', prev); shake = 0; return; }
