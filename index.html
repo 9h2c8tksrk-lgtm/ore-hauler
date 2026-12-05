@@ -2265,6 +2265,8 @@ const MY_BLDGS = [   // transportables, end-on to the stop sign; doors on the ea
   { n: 'TOILETS', x0: 805, y0: 620, x1: 915, y1: 712, roof: '#7a6a5a', door: { x: 924, y: 666 } }];
 const MY_CARPARK = { x0: 790, y0: 1040, x1: 940, y1: 1150 };
 const MY_BOWSERS = [{ x: 630, y: 955, n: 1 }, { x: 630, y: 1085, n: 2 }, { x: 440, y: 955, n: 3 }, { x: 440, y: 1085, n: 4 }], MY_BW = 50, MY_BL = 104;
+const MY_SVC = { x: 1241, y0: 722, y1: 794, w: 20 };   // Isuzu service truck parked nose-north beside the dome's west containers, far end
+const MY_BENCH = { x: 992, y: 945, w: 16, l: 30 };   // wooden picnic table outside the crib room, across the footpath
 const MY_TANK = { x: 1010, y: 760, r: 24 }, MY_PUMP = { x: 1010, y: 860, w: 28, l: 22 };   // clear of the footpath
 const MY_DOME = { x0: 1262, x1: 1398, y0: 700, y1: 940, wall: 24 };   // two-high sea containers either side, the arch over the lane
 const MY_FINGER = { x0: 1270, x1: 1470, y0: 40, y1: 520 };
@@ -2282,7 +2284,8 @@ const myRects = () => [
   [MY_DOME.x0, MY_DOME.y0, MY_DOME.x0 + MY_DOME.wall, MY_DOME.y1], [MY_DOME.x1 - MY_DOME.wall, MY_DOME.y0, MY_DOME.x1, MY_DOME.y1],
   [MY_FINGER.x0, MY_FINGER.y0, MY_FINGER.x1, MY_FINGER.y1], ...MY_FINGERS_N.map(f => [f.x0, f.y0, f.x1, f.y1]),
   ...MY_CP_UTES.map(([x, y]) => [x - 9, y - 22, x + 9, y + 22]),
-  [MY_STOP.x - 46, MY_STOP.y + 6, MY_STOP.x - 40, MY_STOP.y + 12]];
+  [MY_STOP.x - 46, MY_STOP.y + 6, MY_STOP.x - 40, MY_STOP.y + 12],
+  [MY_SVC.x - MY_SVC.w / 2 - 1, MY_SVC.y0, MY_SVC.x + MY_SVC.w / 2 + 1, MY_SVC.y1], [MY_BENCH.x - MY_BENCH.w / 2 - 6, MY_BENCH.y - MY_BENCH.l / 2, MY_BENCH.x + MY_BENCH.w / 2 + 6, MY_BENCH.y + MY_BENCH.l / 2]];
 const myHitStatic = (x, y, m) => myRects().some(r => x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) || Math.hypot(x - MY_TANK.x, y - MY_TANK.y) < MY_TANK.r + m;
 // raised gravel bunding (windrows) along every road edge: open wherever another road, the bowser islands, the car park,
 // the footpaths, the dome or the ROM pad meet the edge, and stopped short of junctions so trailers can cut the corners
@@ -2291,7 +2294,7 @@ let myBundsCache = null;
 const myBunds = () => myBundsCache || (myBundsCache = (() => {
   const noBund = [[570, 870, 690, 1160], [320, 870, 500, 1160], [MY_CARPARK.x0, 1000, MY_CARPARK.x1, 1160], [915, 600, 1060, 1124], [1210, MY_XING.y0 - 4, 1290, MY_XING.y1 + 4],
     [MY_DOME.x0 - 4, MY_DOME.y0 - 6, MY_DOME.x1 + 4, MY_DOME.y1 + 6], [MY_DUST.x0 - 30, MY_DUST.y0, MY_DUST.x0, MY_DUST.y1], [MY_DUST.x1, MY_DUST.y0, MY_DUST.x1 + 30, MY_DUST.y1],
-    [930, 186, 1062, 292], [288, 388, 384, 474], [0, 1880, MY.w, 2000]];   // splayed corners where the road trains swing wide, and the far end of the entry road
+    [930, 186, 1062, 292], [288, 388, 384, 474], [0, 1880, MY.w, 2000], [1240, 590, 1420, 700], [1240, 940, 1420, 1050]];   // splayed corners where the road trains swing wide, and the far end of the entry road
   const inR = (x, y, r) => x > r[0] && x < r[2] && y > r[1] && y < r[3];
   const open = (x, y) => x < 2 || x > MY.w - 2 || y < 2 || MY_ROADS.some(r => inR(x, y, r)) || noBund.some(r => inR(x, y, r)) || myHitStatic(x, y, 2);
   const out = [];
@@ -2637,6 +2640,29 @@ function drawRomYard() {
   wall(MY_PUMP.x, MY_PUMP.y, MY_PUMP.w, MY_PUMP.l, 0, 24, '#c9ccce'); wall(MY_PUMP.x, MY_PUMP.y, MY_PUMP.w + 1, MY_PUMP.l + 1, 24, 27, '#1d5fb4');
   { const [vx, vy] = V(MY_TANK.x, MY_TANK.y); if (near(vy)) list.push({ y: vy, fn: () => { prism(vx, vy, MY_TANK.r * 2 * Z * .9, MY_TANK.r * 2 * Z * .9, 0, 60, '#4f8a5c', ang); prism(vx, vy, MY_TANK.r * 2 * Z * .92, MY_TANK.r * 2 * Z * .92, 60, 63, '#3f6e4a', ang); } }); }
   label(MY_TANK.x, MY_TANK.y, 70, 'WATER', 14, '#fff');
+  { // wooden picnic table: slatted top on A-frame legs, a bench seat down each side
+    const { x, y, w, l } = MY_BENCH, timber = '#a5703f', dark = '#7d5230';
+    for (const dy of [-l / 2 + 4, l / 2 - 4]) { wall(x, dy + y, 2, 2, 0, 14, dark); for (const s of [-1, 1]) wall(x + s * (w / 2 + 3), y + dy, 2, 2, 0, 8, dark); wall(x, y + dy, w + 14, 2, 6.5, 8, dark); }
+    for (let k = 0; k < 4; k++) wall(x - w / 2 + w * (k + .5) / 4, y, w / 4 - .8, l, 14, 16, k % 2 ? timber : '#b07a47');
+    for (const s of [-1, 1]) wall(x + s * (w / 2 + 3), y, 5, l, 8, 9.5, timber);
+  }
+  { // Isuzu cab-over service truck: white cab, square white service body with roller-door lockers, yellow handrails round the roof
+    const { x, y0, y1, w } = MY_SVC, wh = '#f6f6f2', yl = '#f2c200';
+    wall(x, (y0 + y1) / 2, w - 4, y1 - y0 - 4, 4, 9, '#262626');   // chassis
+    for (const wy of [y0 + 9, y1 - 18, y1 - 8]) for (const s of [-1, 1]) wall(x + s * (w / 2 - 2.5), wy, 4, 8, 0, 9, '#141414');   // front axle, tandem rear
+    wall(x, y0 + 10, w, 18, 9, 36, wh); wall(x, y0 + .6, w - 2, 1, 22, 33, '#2b3440');   // cab and windscreen
+    wall(x, y0 + .6, w - 6, 1, 11, 19, '#1b1b1b'); wall(x, y0 + .8, w + 1, 2, 5, 10, '#9aa0a6');   // grille, bumper
+    for (const s of [-1, 1]) { wall(x + s * (w / 2 + .4), y0 + 8, 1, 7, 22, 32, '#2b3440'); wall(x + s * (w / 2 + 1.5), y0 + 5, 2, 2, 26, 31, '#1b1b1b'); }   // side windows, mirrors
+    wall(x, y0 + 10, 6, 3, 36, 39, '#ff8a00');   // beacon
+    const b0 = y0 + 21, b1 = y1 - 1, bl = b1 - b0, by = (b0 + b1) / 2;
+    wall(x, by, w + 1, bl, 9, 40, wh); wall(x, by, w + 1.5, bl + .5, 40, 41.5, '#dcdcd6');   // the square tank/box
+    for (let k = 0; k < 3; k++) for (const s of [-1, 1]) wall(x + s * (w / 2 + .8), b0 + bl * (k + .5) / 3, .8, bl / 3 - 3, 14, 36, '#c7ccd0');   // lockers
+    for (const s of [-1, 1]) wall(x + s * (w / 2 + .8), by, .8, bl - 2, 11, 13, '#d22');   // red reflective strip
+    const rx = w / 2 - .5;
+    for (const s of [-1, 1]) { for (let k = 0; k <= 4; k++) wall(x + s * rx, b0 + 1 + (bl - 2) * k / 4, 1.2, 1.2, 41.5, 49, yl); wall(x + s * rx, by, 1.4, bl - 1, 48, 50, yl); }
+    for (const ey of [b0 + 1, b1 - 1]) wall(x, ey, w - 1, 1.4, 48, 50, yl);
+    label(x, y0 + 2, 26, 'ISUZU', 6, '#d22'); label(x, by, 58, 'SERVICE', 9, '#f2c200');
+  }
   for (const [x, y] of MY_CP_UTES) { const [vx, vy] = V(x, y); if (near(vy)) list.push({ y: vy, fn: () => withFrame(vx, vy, -th, () => ute3(vx, vy, '#f4f4f4', -1, {})) }); }
   // the bowsers: big self-bunded rectangular diesel tanks, a dispenser either side facing the lanes
   for (const b of MY_BOWSERS) {
@@ -2724,6 +2750,7 @@ function myMiniMap() {   // top-down map of the yard, north up
   for (const b of MY_BLDGS) rect(X(b.x0), Y(b.y0), (b.x1 - b.x0) * k, (b.y1 - b.y0) * k, '#eee');
   for (const b of MY_BOWSERS) rect(X(b.x - MY_BW / 2), Y(b.y - MY_BL / 2), MY_BW * k, MY_BL * k, '#f2c200');
   rect(X(MY_DOME.x0), Y(MY_DOME.y0), (MY_DOME.x1 - MY_DOME.x0) * k, (MY_DOME.y1 - MY_DOME.y0) * k, 'rgba(240,240,236,.8)');
+  rect(X(MY_SVC.x - MY_SVC.w / 2), Y(MY_SVC.y0), MY_SVC.w * k, (MY_SVC.y1 - MY_SVC.y0) * k, '#fff');
   for (const F of [MY_FINGER, ...MY_FINGERS_N]) rect(X(F.x0), Y(F.y0), (F.x1 - F.x0) * k, (F.y1 - F.y0) * k, '#5a200c');
   ctx.strokeStyle = '#c9ab8e'; ctx.lineWidth = .8; ctx.beginPath(); for (const b of myBunds()) { ctx.moveTo(X(b.x0), Y(b.y0)); ctx.lineTo(X(b.x1), Y(b.y1)); } ctx.stroke();
   rect(X(MY_DUST.x0), Y(MY_DUST.y0), (MY_DUST.x1 - MY_DUST.x0) * k, (MY_DUST.y1 - MY_DUST.y0) * k, 'rgba(150,200,240,.6)');
