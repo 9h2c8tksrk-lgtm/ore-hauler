@@ -160,7 +160,8 @@ cv.addEventListener('pointerdown', e => {
   if(state==='workshopfoot'&&inR(p,[340,570,132,52])){onKey('KeyE');return;}
   if(state==='workshop'&&inR(p,[340,570,132,52])&&workshopParked()){onKey('KeyE');return;}
   if (state === 'workshop' && inR(p, VIEW_BTN)) { chaseView = !chaseView; return; }
-  if (state === 'romyard' && inR(p, MY_ACT) && myActLabel()) { if (myActLabel() === 'HOLD: FUEL') rmyHold = true; else myAct(); return; }
+  if (state === 'romyard' && inR(p, MY_FUEL_BTN) && myCanFuel()) { rmyHold = true; return; }
+  if (state === 'romyard' && inR(p, MY_ACT) && myActLabel()) { myAct(); return; }
   if (state === 'drive' || state === 'workshop' || state === 'ute' || state === 'walk' || state === 'officeinside' || state === 'kitcheninside' || state === 'shopinside' || state === 'wsoffice' || state === 'shroom' || state === 'service' || state === 'workshopfoot' || state === 'romyard') { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, p); syncBtns(); return; }
   if (state === 'load') {
     if (ore() >= MIN_ORE && inR(p, GO)) start();
@@ -2374,11 +2375,40 @@ function myBowser() {
 }
 const myAtDoor = () => rmy.foot && MY_BLDGS.find(b => Math.hypot(rmy.foot.x - b.door.x, rmy.foot.y - b.door.y) < 20);
 const myAtCab = () => rmy.foot && Math.hypot(rmy.foot.x - myCabDoor().x, rmy.foot.y - myCabDoor().y) < 22;
+const MY_FUEL_BTN = [340, 506, 132, 52];
 function myActLabel() {
   if (!rmy || rmy.crib) return null;
-  if (rmy.foot) return myAtCab() ? 'CLIMB IN' : myAtDoor() ? 'GO IN' : null;
-  if (Math.abs(rmy.v) > 1) return null;
-  return myBowser() && rmy.fuel < 1 ? 'HOLD: FUEL' : 'CLIMB OUT';
+  if (rmy.foot) return myAtCab() ? 'CLIMB IN' : myAtDoor() ? 'GO INSIDE' : null;
+  return Math.abs(rmy.v) > 1 ? null : 'CLIMB OUT';
+}
+const myCanFuel = () => rmy && !rmy.foot && !rmy.crib && Math.abs(rmy.v) < 1 && myBowser() && rmy.fuel < 1;
+// the workshop dome: the cab stopped in the drive-through lane under the arch
+const myInDome = () => rmy && rmy.x > MY_DOME.x0 + MY_DOME.wall && rmy.x < MY_DOME.x1 - MY_DOME.wall && rmy.y > MY_DOME.y0 + 10 && rmy.y < MY_DOME.y1 - 10;
+const MY_MECH_HOME = [[1300, 730], [1362, 800], [1300, 905]];
+const MY_XING = { y0: 1090, y1: 1124 };   // pedestrian crossing over the haul road, from the dome to the buildings
+function myEnterRoom(b) {
+  const k = MY_ROOM[b.n], B = SHR[k].B;
+  shrRom = true; shRoom = k; state = 'shroom'; kit = { x: SHR[k].door, y: B.y1 - 12, dir: -Math.PI / 2 }; ptrs.clear(); syncBtns();
+  flash(k === 'crib' ? 'Crib room. Sit at a table for your crib break: walk up and press E' : k === 'ops' ? "The production supervisor's office is through the doorway on your left" : 'Toilets. Wash your hands at the basins on the right');
+}
+function myRoomAct(sp) {   // what the ROM yard's rooms do differently from the workshop's
+  if (shRoom === 'crib' && sp.act === 'sit down for smoko') { rmy.crib = { t: 0 }; return true; }
+  if (shRoom === 'ops' && sp.act === 'talk to the superintendent') {
+    if (!rmy.supDone) { rmy.supDone = true; safe(2, 'Checked in with the production supervisor'); }
+    flash(MY_SUP_LINES[rmy.supLine++ % MY_SUP_LINES.length]); msgT = 6; return true;
+  }
+  if (sp.act === 'wash your hands') { if (!rmy.looDone) { rmy.looDone = true; safe(1, 'Washed your hands'); } flash(sp.msg); return true; }
+  return false;
+}
+function myCribDone() {
+  rmy.crib = null;
+  if (!rmy.cribDone) { rmy.cribDone = true; safe(5, 'Took your crib break (fatigue)'); }
+  flash('Crib done. Walk out the door and back to your truck');
+}
+function myCribPanel() {
+  rect(0, 0, W, H, 'rgba(0,0,0,.55)'); rrect([40, 250, W - 80, 190], 'rgba(244,240,230,.97)', '#4f7a5a', 12, 3);
+  text('CRIB BREAK', W / 2, 286, 22, '#2f5a3a'); text('Boots off the table, sanger and a cuppa.', W / 2, 318, 14, '#333'); text('A proper break keeps you sharp on the road.', W / 2, 338, 14, '#333');
+  bar(80, 362, W - 160, 18, rmy.crib.t / 5, '#4f9a5c'); text('☕', W / 2, 420, 30, '#6a4a30');
 }
 const MY_SUP_LINES = [
   `Prod sup: "G'day. Fill her up at the bowsers, grab your crib, then straight up the haul road to Finger 1. Loader's waiting."`,
@@ -2388,19 +2418,14 @@ function myAct() {   // E or the action button
   if (!rmy || rmy.crib) return;
   if (rmy.foot) {
     if (myAtCab()) { rmy.foot = null; flash(rmy.fuel < .95 ? 'Back in the cab. Bowsers next' : 'Back in the cab. Up the haul road to Finger 1'); return; }
-    const b = myAtDoor(); if (!b) return;
-    if (b.n === 'CRIB ROOM') { rmy.crib = { t: 0 }; return; }
-    if (b.n === 'TOILETS') { if (!rmy.looDone) { rmy.looDone = true; safe(1, 'Washed your hands'); } flash('Toilet stop done. Hands washed'); return; }
-    if (!rmy.supDone) { rmy.supDone = true; safe(2, 'Checked in with the production supervisor'); }
-    flash(MY_SUP_LINES[rmy.supLine++ % MY_SUP_LINES.length]); msgT = 5;
+    const b = myAtDoor(); if (b) myEnterRoom(b);
     return;
   }
   if (Math.abs(rmy.v) > 1) { flash('Stop the truck first'); return; }
-  if (myBowser() && rmy.fuel < 1) return;   // held: refuelling, see update
   const d = myCabDoor();
   if (myHitStatic(d.x, d.y, 4)) { flash('No room to open the door here'); return; }
   rmy.foot = { x: d.x, y: d.y, dir: rmy.h + Math.PI / 2, ph: 0 };
-  flash(rmy.cribDone ? 'Out of the cab' : 'Walk to the crib room: the doors are on the footpath side');
+  flash(myInDome() ? 'Hard hat on. The mechanics have it: walk over to the buildings if you like (use the crossing)' : rmy.cribDone ? 'Hard hat on. Out of the cab' : 'Hard hat on. Walk to the crib room: the doors are on the footpath side');
 }
 function myCrash(why, p) {
   if (rmy.cd > 0) { rmy.x = p.x; rmy.y = p.y; rmy.h = p.h; rmy.j = p.j; rmy.v = 0; return; }
@@ -2410,17 +2435,13 @@ function updateRomYard(dt) {
   time += dt; msgT -= dt; shake = Math.max(0, shake - dt); rmy.cd = (rmy.cd || 0) - dt;
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; p.l -= dt; }
   particles = particles.filter(p => p.l > 0);
-  myMoversUpdate(dt);
-  if (rmy.crib) {   // sitting down for crib
-    rmy.crib.t += dt;
-    if (rmy.crib.t >= 5) { rmy.crib = null; if (!rmy.cribDone) { rmy.cribDone = true; safe(5, 'Took your crib break (fatigue)'); } flash('Crib done. Walk back to the truck and press E'); }
-    return;
-  }
+  myMoversUpdate(dt); myMechUpdate(dt);
+  if (rmy.crib) { rmy.crib.t += dt; if (rmy.crib.t >= 5) myCribDone(); return; }
   if (rmy.foot) return updateRomFoot(dt);
   const prev = { x: rmy.x, y: rmy.y, h: rmy.h, j: rmy.j.map(p => ({ ...p })) };
   const up = keys.ArrowUp || keys.KeyW || keys.TG, brake = keys.ArrowDown || keys.KeyS || keys.TB;
   const bw = myBowser();
-  if (bw && Math.abs(rmy.v) < 1 && (keys.KeyE || rmyHold) && rmy.fuel < 1) {   // refuelling: hold E or the FUEL button
+  if (bw && Math.abs(rmy.v) < 1 && (keys.KeyF || rmyHold) && rmy.fuel < 1) {   // refuelling: hold F or the FUEL button
     rmy.v = 0; rmy.fuel = Math.min(1, rmy.fuel + dt * .2);
     if (Math.random() < dt * 6) particles.push({ x: rmy.x, y: rmy.y, vx: 0, vy: -20, l: .4, col: '#e8d27a' });
     if (rmy.fuel >= 1 && !rmy.fuelDone) { rmy.fuelDone = true; safe(2, `Refuelled at bowser ${bw.n}`); flash(rmy.cribDone ? 'Full tank! Up the haul road to Finger 1' : 'Full tank! Park up and climb out for crib, or head up to Finger 1'); }
@@ -2451,6 +2472,27 @@ function updateRomYard(dt) {
   }
   trackMarksRom();
 }
+// the dome mechanics: when the rig stops under the arch they walk over, each takes a unit, and the truck's health comes back up
+function myMechUpdate(dt) {
+  if (!rmy.mechs) rmy.mechs = MY_MECH_HOME.map(([x, y], k) => ({ x, y, a: 0, walk: false, work: false, side: k % 2 ? -1 : 1, unit: k }));
+  const svc = myInDome() && Math.abs(rmy.v) < 1 && (hp < 100 || (rmy.svcT || 0) < 4);
+  if (svc) {
+    if (!rmy.svcOn) { rmy.svcOn = true; rmy.svcT = 0; flash(hp < 100 ? 'Pulled into the workshop dome: mechanics coming over' : 'Workshop dome: the mechanics give her a once-over'); }
+  } else if (rmy.svcOn && Math.abs(rmy.v) > 1) { rmy.svcOn = false; if (hp < 100) flash('Drove off before the repairs were done'); }
+  const ps = [{ x: rmy.x, y: rmy.y, a: rmy.h }]; for (let i = 0; i < NT; i++) ps.push(chainPose(rmy.j, i));
+  let ready = 0;
+  rmy.mechs.forEach((m, k) => {
+    const p = ps[m.unit], tx = rmy.svcOn ? p.x + Math.cos(p.a) * 22 * m.side : MY_MECH_HOME[k][0], ty = rmy.svcOn ? p.y + Math.sin(p.a) * 22 * m.side : MY_MECH_HOME[k][1];
+    const dx = tx - m.x, dy = ty - m.y, d = Math.hypot(dx, dy);
+    if (d < 2) { m.walk = false; m.work = rmy.svcOn; if (rmy.svcOn) { m.a = p.a - m.side * Math.PI / 2; ready++; } }
+    else { const st = Math.min(d, 60 * dt); m.x += dx / d * st; m.y += dy / d * st; m.a = Math.atan2(dx, -dy); m.walk = true; m.work = false; }
+  });
+  if (rmy.svcOn && ready === rmy.mechs.length) {
+    rmy.svcT = (rmy.svcT || 0) + dt;
+    if (hp < 100) { hp = Math.min(100, hp + 9 * dt); if (Math.random() < dt * 5) { const p = ps[(Math.random() * 3) | 0]; burst(p.x, p.y, '#ffd27a', 3); } }
+    if (hp >= 100 && rmy.svcT > 4 && !rmy.svcDone) { rmy.svcDone = true; safe(2, 'Truck serviced at the workshop dome'); flash('Mechanics: "All fixed, she\'s good to go." Health back to 100'); }
+  }
+}
 function trackMarksRom() {   // tyre marks in the red dirt, as in the workshop yard
   const ps = [{ x: rmy.x, y: rmy.y, a: rmy.h }]; for (let i = 0; i < NT; i++) ps.push(chainPose(rmy.j, i));
   if (!marks.last) marks.last = [];
@@ -2469,7 +2511,7 @@ function updateRomFoot(dt) {
     if (!solid(w.x, ny)) w.y = Math.max(4, Math.min(MY.h - 4, ny));
   }
   // walking on the haul road among the dump trucks is a no-no
-  const onHaul = w.x > 1060 && w.x < 1210 && w.y < 1160;
+  const onHaul = w.x > 1060 && w.x < 1210 && w.y < 1160 && !(w.y > MY_XING.y0 && w.y < MY_XING.y1);
   if (onHaul && !rmy.ped) { rmy.ped = true; safe(-3, 'Walked on the haul road'); flash('Pedestrians off the haul road!'); }
   if (!onHaul) rmy.ped = false;
   if (rmy.movers.some(m => m.v > 6 && myMoverPts(m).some(a => Math.hypot(a.x - w.x, a.y - w.y) < a.r + 2))) {
@@ -2531,6 +2573,8 @@ function drawRomYard() {
   { const [vx, vy] = V(830, MY_STOP.y + 30); if (near(vy)) { const [sx, sy] = P(vx, vy, 0); ctx.save(); ctx.globalAlpha = .85; text('STOP', sx, sy, 16 * sc(vy), '#f4f4f4'); ctx.restore(); } }
   for (const [x0, x1] of [[690, 760], [500, 570], [200, 320]]) for (let x = x0; x < x1; x += 12) flat(x, 1158, x + 6, 1162, '#f4f4f4');
   // car park, footpath, the dust down pad
+  for (let x = 1064; x < 1206; x += 14) flat(x, MY_XING.y0, x + 7, MY_XING.y1, '#f4f4f4');   // pedestrian crossing over the haul road
+  flat(1210, MY_XING.y0, 1290, MY_XING.y1, '#b8b2a8'); flat(925, MY_XING.y0, 1060, MY_XING.y1, '#b8b2a8');   // walkways to the dome and the buildings
   flat(MY_CARPARK.x0, MY_CARPARK.y0, MY_CARPARK.x1, MY_CARPARK.y1, '#8b8580');
   for (let k = 0; k <= 5; k++) flat(MY_CARPARK.x0 + 5 + k * 28, MY_CARPARK.y0 + 30, MY_CARPARK.x0 + 7 + k * 28, MY_CARPARK.y1 - 6, '#f4f4f4');
   flat(764, 612, 795, 1040, '#b8b2a8'); flat(795, 1010, 925, 1040, '#b8b2a8');
@@ -2595,7 +2639,8 @@ function drawRomYard() {
         ctx.globalAlpha = 1; } }); }
     label((ax0 + ax1) / 2, MY_DOME.y0 - 10, 112, 'WORKSHOP DOME', 18, '#fff');
   }
-  for (const [x, y, a] of [[1302, 760, .3], [1360, 880, -.4]]) { const [vx, vy] = V(x, y); if (near(vy)) list.push({ y: vy, fn: () => person3({ x: vx, y: vy, dir: Math.sin(a - th) >= 0 ? 1 : -1, walk: 0, work: t }) }); }
+  for (const m of rmy.mechs || []) { const [vx, vy] = V(m.x, m.y); if (near(vy)) list.push({ y: vy + 1, fn: () => person3({ x: vx, y: vy, dir: Math.sin(m.a - th) >= 0 ? 1 : -1, walk: m.walk ? t * 10 + m.unit : 0, work: m.work ? t : 0 }) }); }
+  label(1135, MY_XING.y0 - 4, 30, 'PEDESTRIAN CROSSING', 13, '#fff');
   // Finger 1: a long stepped ridge of ore with red high-grade flags along the toe
   { const F = MY_FINGER, n = 8, l = (F.y1 - F.y0) / n, fx = (F.x0 + F.x1) / 2;
     for (let k = 0; k < n; k++) { const yy = F.y0 + l * (k + .5); for (const [w, z0, z1, col] of [[F.x1 - F.x0, 0, 22, '#7a3016'], [150, 22, 46, '#8a3a1a'], [96, 46, 66, '#9a4622'], [44, 66, 76, '#a8562c']]) wall(fx, yy, w, l + 1, z0, z1, col); }
@@ -2617,11 +2662,11 @@ function drawRomYard() {
     else list.push({ y: vy, fn: () => withFrame(vx, vy, a, () => ute3(vx, vy, '#f4f4f4', -1, { toolbox: true })) });
   }
   rig(rmy.j, rmy.x, rmy.y, rmy.h, 0);
-  if (foot) { const [vx, vy] = V(foot.x, foot.y); list.push({ y: vy, fn: () => person3({ x: vx, y: vy, dir: 1, walk: (keys.ArrowUp || keys.KeyW || keys.TG || keys.ArrowDown || keys.KeyS || keys.TB) ? foot.ph : 0, work: 0 }) }); }
+  if (foot) { const [vx, vy] = V(foot.x, foot.y); list.push({ y: vy, fn: () => person3({ x: vx, y: vy, dir: 1, bigHat: 1, walk: (keys.ArrowUp || keys.KeyW || keys.TG || keys.ArrowDown || keys.KeyS || keys.TB) ? foot.ph : 0, work: 0 }) }); }
   if (foot) for (const b of MY_BLDGS) { const [vx, vy] = V(b.door.x, b.door.y); if (near(vy)) list.push({ y: vy - 2, fn: () => flatEllipse(vx, vy, 9 * Z, 6 * Z, myAtDoor() === b ? 'rgba(90,230,90,.6)' : 'rgba(255,230,100,.35)') }); }
   if (foot) { const d = myCabDoor(), [vx, vy] = V(d.x, d.y); if (near(vy)) list.push({ y: vy - 2, fn: () => flatEllipse(vx, vy, 9 * Z, 6 * Z, myAtCab() ? 'rgba(90,230,90,.6)' : 'rgba(255,230,100,.35)') }); }
   list.sort((a, b) => a.y - b.y);
-  for (const o of list) o.fn();
+  for (const o of list) { const fade = foot && o.y > VY + 14; if (fade) ctx.globalAlpha = .22; o.fn(); if (fade) ctx.globalAlpha = 1; }   // on foot, whatever is between the camera and you goes see-through
   for (const p of particles) { const [vx, vy] = V(p.x, p.y); if (near(vy)) { const [sx, sy] = P(vx, vy, 12), k = sc(vy); rect(sx, sy, 4 * k, 4 * k, p.col); } }
   atmosphere();
   drawRomYardHud();
@@ -2647,12 +2692,14 @@ function myMiniMap() {   // top-down map of the yard, north up
 function drawRomYardHud() {
   hudBar(64);
   text('FUEL', 10, 20, 12, '#fff', 'left'); bar(46, 8, 130, 16, rmy.fuel, rmy.fuel > .5 ? '#4c4' : rmy.fuel > .25 ? '#fc3' : '#e44');
+  text('HP', 190, 20, 12, '#fff', 'left'); bar(212, 8, 100, 16, hp / 100, hp > 40 ? '#4c4' : '#e44');
   text('McPHEE ROM', W - 10, 22, 16, '#ff6', 'right');
   const bw = !rmy.foot && myBowser();
   const hint = rmy.crib ? 'Crib break...' :
     !rmy.stopDone ? 'Come to a full stop at the STOP sign' :
     rmy.foot ? (myAtCab() ? 'E: climb back in' : myAtDoor() ? `E: go into the ${myAtDoor().n.toLowerCase()}` : rmy.cribDone ? 'Walk back to the truck (green circle by the cab door)' : 'Walk to the CRIB ROOM door, on the footpath side') :
-    rmy.fuel < .95 ? (bw ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'Hold FUEL to fill up' : 'Hold E to fill up') : 'Stop alongside the bowser') : 'Bowsers are left of the stop sign: pull up alongside one') :
+    rmy.svcOn && hp < 100 ? 'Mechanics repairing the truck...' :
+    rmy.fuel < .95 ? (bw ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'Hold FUEL to fill up, or CLIMB OUT' : 'Hold F to fill up, E to climb out') : 'Stop alongside the bowser') : 'Bowsers are left of the stop sign: pull up alongside one') :
     !rmy.cribDone ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'CLIMB OUT for crib, or drive on to Finger 1' : 'E: climb out for crib, or drive on to Finger 1') : 'Park up and climb out for crib, or head for Finger 1') :
     'Haul road past the dome to Finger 1: the loader is waiting';
   text(hint, W / 2, 52, 14, '#ddd');
@@ -2661,13 +2708,9 @@ function drawRomYardHud() {
   items.forEach(([s, ok], i) => text(`${ok ? '✔' : '○'} ${s}`, 14, 92 + i * 19, 13, ok ? '#7de0a3' : '#e6edf3', 'left'));
   myMiniMap();
   if (msgT > 0) msgBox(msg, 200, 15);
-  if (rmy.crib) {
-    rect(0, 0, W, H, 'rgba(0,0,0,.55)'); rrect([40, 250, W - 80, 190], 'rgba(244,240,230,.97)', '#4f7a5a', 12, 3);
-    text('CRIB ROOM', W / 2, 286, 22, '#2f5a3a'); text('Boots off the table, sanger and a cuppa.', W / 2, 318, 14, '#333'); text('A proper break keeps you sharp on the road.', W / 2, 338, 14, '#333');
-    bar(80, 362, W - 160, 18, rmy.crib.t / 5, '#4f9a5c'); text('☕', W / 2, 420, 30, '#6a4a30');
-  }
+  if (rmy.crib) myCribPanel();
   const lab = myActLabel();
-  if (isTouch) { drawStick(); drawBtns(DB); if (lab) drawBtn(MY_ACT, lab, rmyHold); }
+  if (isTouch) { drawStick(); drawBtns(DB); if (lab) drawBtn(MY_ACT, lab, false); if (myCanFuel()) drawBtn(MY_FUEL_BTN, 'HOLD: FUEL', rmyHold); }
 }
 
 function update(dt) {
@@ -3613,8 +3656,9 @@ function person3(m) {
   ball(hx + dir * 2.2, y - 1, 27.4 + dz, .38, '#1a1410'); ball(hx + dir * 2.2, y + 1, 27.4 + dz, .38, '#1a1410');   // eyes
   limb([hx + dir * 2.3, y - 1.1, 28.1 + dz], [hx + dir * 2.3, y + 1.1, 28.1 + dz], .22, hair);   // brows
   const [bx, by] = P(hx + dir * 1.4, y, 28.4 + dz), bs = sc(y);   // hard hat: dome, brim and a centre ridge
-  ctx.fillStyle = shade('#e4e6e8', .85); ctx.beginPath(); ctx.ellipse(bx + dir * 1.2 * bs, by, 4.4 * bs, 1.6 * bs, 0, 0, Math.PI * 2); ctx.fill();
-  ball(hx - dir * .2, y, 29.2 + dz, 3, '#f6f6f6');
+  const hk = m.bigHat ? 1.35 : 1;   // the player's own hard hat, a touch bigger so it reads from the chase camera
+  ctx.fillStyle = shade('#e4e6e8', .85); ctx.beginPath(); ctx.ellipse(bx + dir * 1.2 * bs, by, 4.4 * bs * hk, 1.6 * bs * hk, 0, 0, Math.PI * 2); ctx.fill();
+  ball(hx - dir * .2, y, 29.2 + dz + (hk - 1) * 2, 3 * hk, '#f6f6f6');
   limb([hx - dir * 2.2, y, 30.4 + dz], [hx + dir * 1.6, y, 31 + dz], .45, '#d9dcde');
 }
 // mechanic up a ladder beside a parked truck, swapping the dead beacon on the cab roof for a new one
@@ -4521,7 +4565,9 @@ const SHR = {
   female: { title: 'FEMALE TOILETS', bld: 2, label: 'FEMALE', B: { x0: -65, x1: 65, y0: -50, y1: 50 }, door: 8, m: 1, floor: '#b9c3c8', wall: '#eef1f2', hint: 'Female toilets: two cubicles and two basins.' },
   ops: { title: 'OPERATIONS & HSEC OFFICE', bld: 3, B: { x0: -130, x1: 130, y0: -50, y1: 50 }, door: 0, floor: '#7f8d99', wall: '#e3e6e8', hint: 'Operations and HSEC: two planners at their desks, shelving down the end, the superintendent\'s office on your left.' },
   male: { title: 'MALE TOILETS', bld: 2, label: 'MALE', B: { x0: -65, x1: 65, y0: -50, y1: 50 }, door: -8, m: -1, floor: '#b9c3c8', wall: '#eef1f2', hint: 'Male toilets: two cubicles, a urinal and two basins.' } };
-let shRoom = 'crib';
+let shRoom = 'crib', shrRom = false;   // shrRom: the room is one of the McPhee ROM yard buildings, not the workshop's
+const MY_ROOM = { 'CRIB ROOM': 'crib', 'PRODUCTION SUPERVISOR': 'ops', 'TOILETS': 'male' };
+const MY_ROOM_TITLE = { crib: 'McPHEE ROM: CRIB ROOM', ops: "PRODUCTION SUPERVISOR'S OFFICE", male: 'McPHEE ROM: TOILETS' };
 const shRoomDoor = k => { const r = SHR[k], b = SH_BLDGS[r.bld], ds = shDoors(b); return ds.find(d => d.label === r.label) || ds[0]; };
 const nearShRoom = () => { if (state !== 'workshopfoot') return null;
   for (const k in SHR) { const d = shRoomDoor(k), n = shDoorN(SH_BLDGS[SHR[k].bld]); if (Math.hypot(workshopFoot.x - d.x - n.x * 14, workshopFoot.y - d.y - n.y * 14) < 18) return k; }
@@ -4568,13 +4614,16 @@ function enterShRoom(k) {   // (the hint names the room)
   else flash(SHR[k].hint);
 }
 function leaveShRoom() {
+  if (shrRom) { shrRom = false; const b = MY_BLDGS.find(b => MY_ROOM[b.n] === shRoom); state = 'romyard'; rmy.foot = { x: b.door.x - 8, y: b.door.y, dir: -Math.PI / 2, ph: 0 }; rmy.crib = null; ptrs.clear(); syncBtns();
+    flash(rmy.cribDone ? 'Back outside. Walk back to your truck, or into another building' : 'Back outside'); return; }
   const b = SH_BLDGS[SHR[shRoom].bld], d = shRoomDoor(shRoom), n = shDoorN(b);
   state = 'workshopfoot'; workshopFoot.x = d.x + n.x * 18; workshopFoot.y = d.y + n.y * 18; footFacing = Math.atan2(n.y, n.x); footCamH = footFacing; ptrs.clear(); syncBtns();
   flash(role === 'mech' ? (mStage === 5 ? 'Prestart is in the workshop: back of bay 6. Through a PA door or the big bay doors.' : 'Back outside.') : cribReached ? 'Back outside. Walk back to your cab door.' : 'Back outside. The crib room is across the courtyard.');
 }
-const shrAct = sp => role === 'mech' && shRoom === 'crib' ? (sp.act === 'grab a cold drink' && mStage === 3 ? 'put your crib in the fridge' : sp.act === 'do a breath test' && mStage === 4 ? 'hold still and blow' : sp.act) : sp.act;
+const shrAct = sp => shrRom ? (sp.act === 'talk to the superintendent' ? 'talk to the production supervisor' : sp.act === 'sit down for smoko' ? (rmy.cribDone ? 'sit down for another cuppa' : 'sit down for your crib break') : sp.act) : role === 'mech' && shRoom === 'crib' ? (sp.act === 'grab a cold drink' && mStage === 3 ? 'put your crib in the fridge' : sp.act === 'do a breath test' && mStage === 4 ? 'hold still and blow' : sp.act) : sp.act;
 function shrInteract() {
-  const sp = shrNear(); if (!sp) { flash('Walk up to something and press E. ' + SHR[shRoom].hint); return; }
+  const sp = shrNear(); if (!sp) { flash('Walk up to something and press E. ' + (shrRom ? 'Walk out the door to leave.' : SHR[shRoom].hint)); return; }
+  if (shrRom && myRoomAct(sp)) return;
   if (role === 'mech' && shRoom === 'crib') {
     if (sp.act === 'grab a cold drink' && mStage === 3) { mStage = 4; flash('Crib bag in the fridge, name on the lid. Now your breatho, on the wall by the door.'); return; }
     if (sp.act === 'do a breath test') { if (mStage === 3) { flash('Put your crib in the fridge first, then the breatho.'); return; } if (mStage === 4) { if (!mBreath) mBreath = .001; return; } }
@@ -4583,6 +4632,7 @@ function shrInteract() {
 }
 function updateShRoom(dt) {
   wT += dt; msgT -= dt; footTime += dt;
+  if (shrRom) { myMoversUpdate(dt); if (rmy.crib) { rmy.crib.t += dt; if (rmy.crib.t >= 5) myCribDone(); return; } }
   const fwd = (keys.ArrowUp || keys.KeyW || keys.TG ? 1 : 0) - (keys.ArrowDown || keys.KeyS || keys.TB ? .65 : 0);
   kit.dir += steerAxis() * 2.3 * dt;
   if (fwd) { const nx = kit.x + Math.cos(kit.dir) * 40 * fwd * dt, ny = kit.y + Math.sin(kit.dir) * 40 * fwd * dt;
@@ -4618,7 +4668,7 @@ function drawShRoom() {
       for (const [a, z] of [[-50, g0], [g1, 50]]) { wBox(P, (a + z) / 2, 3, z - a, 0, 44, '#d4d9dc', '#c3c9cd'); }
       wBox(P, (g0 + g1) / 2, 3, g1 - g0, 36, 44, '#d4d9dc', '#c3c9cd');                                             // header over the open doorway
       X(P + 1.6, g0 - 1, g0 + 1, 0, 36, '#9aa3aa'); X(P + 1.6, g1 - 1, g1 + 1, 0, 36, '#9aa3aa');                       // door frame
-      X(P + 1.7, g0 + 2, g1 - 2, 38, 42, '#1d5fb4'); wText('SUPERINTENDENT', P + 1.8, (g0 + g1) / 2, 39.4, 2.1, '#fff');   // sign over the doorway
+      X(P + 1.7, g0 + 2, g1 - 2, 38, 42, '#1d5fb4'); wText(shrRom ? 'PROD SUPERVISOR' : 'SUPERINTENDENT', P + 1.8, (g0 + g1) / 2, 39.4, 2.1, '#fff');   // sign over the doorway
       X(P + 1.6, -40, 2, 18, 38, '#a9c7d6'); X(P + 1.65, -38, -24, 30, 36, 'rgba(255,255,255,.4)');                    // internal window
       ctx.globalAlpha = 1; });
     // superintendent's office: desk facing the doorway, him behind the computer on the phone, filing cabinet, visitor chair, mine plan on the wall
@@ -4722,7 +4772,8 @@ function drawShRoom() {
   }
   add(kit.x, kit.y, () => campHuman(kit.x, kit.y, false, true));
   for (const L of [pre, ents]) { L.sort((p, q) => q.f - p.f); for (const e of L) if (e.f > -30 || L === pre) e.fn(); }
-  topBar(r.title);
+  topBar(shrRom ? MY_ROOM_TITLE[shRoom] : r.title);
+  if (shrRom && rmy.crib) myCribPanel();
   const sp = shrNear(); if (sp) { rect(18, 520, W - 36, 70, '#102337ee'); text(mBreath > 0 ? `Blowing... ${Math.round(mBreath / 2.5 * 100)}%` : 'Press E: ' + shrAct(sp), W / 2, 556, 14, '#fff'); if (mBreath > 0) bar(85, 572, 310, 10, mBreath / 2.5, '#7fdf7f'); }
   if (role === 'mech' && shRoom === 'crib' && mStage <= 4) text(mStage === 3 ? 'OBJECTIVE: CRIB IN THE FRIDGE (RIGHT END)' : 'OBJECTIVE: BREATHO ON THE WALL BY THE DOOR', W / 2, 140, 14, '#ffe568');
   if (isTouch) { drawStick(); drawBtns(DB); drawBtn([340, 558, 132, 52], 'USE', false); }
