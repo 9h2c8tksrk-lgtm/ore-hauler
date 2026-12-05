@@ -9,50 +9,84 @@
     <linearGradient id="pink" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ff8cc4"/><stop offset=".5" stop-color="#f062a4"/><stop offset="1" stop-color="#bd477f"/>
     </linearGradient>
-    <g id="wheel"><circle r="15" fill="#151515"/><circle r="6.5" fill="#9aa0a6"/><circle r="2.5" fill="#333"/></g>
-    <g id="trailer">
-      <!-- side-tipper bin: ore heap, tub, chassis, three axles -->
-      <path d="M6 318 Q44 286 82 318 Z" fill="#6e2a10"/>
-      <path d="M14 312 Q44 294 74 312 Z" fill="#b5582a"/>
-      <path d="M2 316 H86 L80 352 H8 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
-      <rect x="4" y="322" width="80" height="4" fill="#ffffff" opacity=".35"/>
-      <rect x="0" y="352" width="88" height="8" fill="#2a2a2a"/>
-      <use href="#wheel" x="40" y="368"/><use href="#wheel" x="58" y="368"/><use href="#wheel" x="76" y="368"/>
-      <rect x="-8" y="352" width="10" height="4" fill="#555"/>
+    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8d939a"/><stop offset=".35" stop-color="#f4f6f8"/><stop offset=".7" stop-color="#b9bfc6"/><stop offset="1" stop-color="#7c828a"/>
+    </linearGradient>
+    <linearGradient id="chromeV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f6f8"/><stop offset=".5" stop-color="#b9bfc6"/><stop offset="1" stop-color="#7c828a"/>
+    </linearGradient>
+    <g id="wheel"><circle r="14" fill="#151515"/><circle r="6.5" fill="#c9ccd0"/><circle r="2.5" fill="#444"/></g>
+    <g id="tipper">
+      <!-- ore heaped in the tub -->
+      <path d="M4 310 Q22 290 44 292 Q66 290 84 310 Z" fill="#9a3c18"/>
+      <path d="M14 306 Q30 294 44 296 Q60 294 74 306 Z" fill="#d0662f"/>
+      <!-- side tipper tub: straight sides, ribbed, rounded belly -->
+      <path d="M2 306 H86 V338 Q86 350 74 350 H14 Q2 350 2 338 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
+      <rect x="2" y="306" width="84" height="5" fill="#ffd0e6"/>
+      <g fill="#c94f8c"><rect x="15" y="311" width="4" height="38"/><rect x="31" y="311" width="4" height="38"/><rect x="53" y="311" width="4" height="38"/><rect x="69" y="311" width="4" height="38"/></g>
+      <!-- tipping hinge rail + ram -->
+      <rect x="4" y="349" width="80" height="4" fill="#e8b100"/>
+      <rect x="40" y="340" width="8" height="16" rx="2" fill="url(#chrome)"/>
+      <!-- chassis + tri-axle group -->
+      <rect x="2" y="353" width="84" height="7" fill="#262626"/>
+      <use href="#wheel" x="48" y="368"/><use href="#wheel" x="63" y="368"/><use href="#wheel" x="78" y="368"/>
+    </g>
+    <g id="dolly">
+      <rect x="-12" y="356" width="28" height="4" fill="#3a3a3a"/>
+      <use href="#wheel" x="6" y="368"/>
     </g>
   </defs>
   <rect width="512" height="512" fill="url(#sky)"/>
   <circle cx="130" cy="250" r="46" fill="#fff1b8" opacity=".9"/>
   <path d="M0 290 Q90 262 180 284 T380 278 T512 286 V512 H0 Z" fill="#9c4a2a" opacity=".55"/>
   <rect y="356" width="512" height="156" fill="url(#dirt)"/>
-  <g transform="translate(0,34)"><rect y="372" width="512" height="44" fill="#3a3330"/>
-  <rect y="392" width="512" height="3" fill="#e8b100" opacity=".8"/>
-  <!-- four bins -->
-  <use href="#trailer" x="-24"/>
-  <use href="#trailer" x="72"/>
-  <use href="#trailer" x="168"/>
-  <use href="#trailer" x="264"/>
-  <!-- prime mover, long bonnet facing right -->
-  <rect x="352" y="346" width="150" height="12" fill="#262626"/>
-  <path d="M370 352 V246 Q370 236 380 236 H432 L440 252 V352 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
-  <path d="M398 248 H430 L436 288 H398 Z" fill="#2a3b4d"/><path d="M400 250 H414 L404 286 H400 Z" fill="#fff" opacity=".25"/>
-  <rect x="376" y="248" width="16" height="40" rx="3" fill="#2a3b4d"/>
-  <rect x="368" y="232" width="74" height="8" rx="3" fill="#1a1a1a"/>
-  <path d="M440 290 H492 Q500 290 500 300 V346 H440 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
-  <rect x="444" y="296" width="52" height="5" fill="#fff" opacity=".3"/>
-  <rect x="356" y="196" width="9" height="150" rx="3" fill="#c9ccd0"/><rect x="354" y="192" width="13" height="10" rx="2" fill="#9aa0a6"/>
-  <rect x="376" y="318" width="30" height="22" rx="3" fill="#c9ccd0"/>
-  <!-- bull bar + lights -->
-  <rect x="498" y="296" width="10" height="58" rx="3" fill="#2b2e33"/>
-  <rect x="490" y="306" width="18" height="5" fill="#2b2e33"/><rect x="490" y="326" width="18" height="5" fill="#2b2e33"/>
-  <circle cx="497" cy="290" r="6" fill="#fff4c0" stroke="#222" stroke-width="2"/>
-  <!-- ROAD TRAIN sign -->
-  <rect x="380" y="214" width="56" height="16" rx="2" fill="#e8b100" stroke="#222" stroke-width="2"/>
-  <text x="408" y="226" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="9" text-anchor="middle" fill="#111">ROAD TRAIN</text>
-  <use href="#wheel" x="470" y="368"/>
-  <use href="#wheel" x="388" y="368"/><use href="#wheel" x="408" y="368"/><use href="#wheel" x="428" y="368"/>
+  <g transform="translate(0,34)">
+    <rect y="372" width="512" height="44" fill="#3a3330"/>
+    <rect y="392" width="512" height="3" fill="#e8b100" opacity=".8"/>
+    <!-- four side tippers, dollies between -->
+    <use href="#tipper" x="-30"/>
+    <use href="#dolly" x="58"/><use href="#tipper" x="66"/>
+    <use href="#dolly" x="154"/><use href="#tipper" x="162"/>
+    <use href="#dolly" x="250"/><use href="#tipper" x="258"/>
+
+    <!-- long-nose prime mover facing right -->
+    <rect x="346" y="346" width="156" height="12" fill="#262626"/>
+    <!-- sleeper -->
+    <path d="M352 352 V230 Q352 222 360 222 H384 V352 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
+    <rect x="358" y="236" width="20" height="5" fill="#ffd0e6" opacity=".7"/>
+    <!-- cab with sloped windscreen -->
+    <path d="M382 352 V232 Q382 226 388 226 H418 L434 284 V352 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
+    <path d="M404 236 H418 L430 280 H404 Z" fill="#2a3b4d"/><path d="M406 238 H414 L408 278 H406 Z" fill="#fff" opacity=".28"/>
+    <rect x="388" y="236" width="12" height="36" rx="2" fill="#2a3b4d"/>
+    <rect x="384" y="222" width="38" height="6" rx="2" fill="#1a1a1a"/>
+    <path d="M396 292 H404 M396 296 H404" stroke="#8d2f5d" stroke-width="2"/>
+    <!-- long sloped bonnet -->
+    <path d="M432 282 L488 288 Q494 289 494 296 V346 H432 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
+    <path d="M436 287 L486 292" stroke="#ffd0e6" stroke-width="4" opacity=".7"/>
+    <!-- front guard over steer wheel -->
+    <path d="M448 352 Q448 326 474 326 Q500 326 500 352 Z" fill="#bd477f" stroke="#8d2f5d" stroke-width="2"/>
+    <!-- tall chrome grille -->
+    <rect x="492" y="286" width="10" height="62" rx="2" fill="url(#chromeV)" stroke="#6b7076" stroke-width="1.5"/>
+    <!-- air cleaner on the cowl -->
+    <rect x="432" y="290" width="12" height="38" rx="5" fill="url(#chrome)"/>
+    <!-- chrome fuel tank -->
+    <rect x="388" y="328" width="40" height="20" rx="9" fill="url(#chromeV)"/>
+    <!-- twin chrome stacks behind the cab -->
+    <rect x="346" y="168" width="8" height="180" rx="3" fill="url(#chrome)"/>
+    <rect x="384" y="176" width="7" height="52" rx="3" fill="url(#chrome)"/>
+    <path d="M346 170 L355 160 V168 Z" fill="#c9ccd0"/>
+    <!-- roo bar + spotties -->
+    <rect x="500" y="294" width="9" height="62" rx="3" fill="#2b2e33"/>
+    <rect x="494" y="304" width="15" height="4" fill="#2b2e33"/><rect x="494" y="322" width="15" height="4" fill="#2b2e33"/>
+    <circle cx="503" cy="288" r="6" fill="#fff4c0" stroke="#222" stroke-width="2"/>
+    <circle cx="488" cy="312" r="4" fill="#fff4c0"/>
+    <!-- ROAD TRAIN sign on the visor -->
+    <rect x="386" y="204" width="56" height="16" rx="2" fill="#e8b100" stroke="#222" stroke-width="2"/>
+    <text x="414" y="216" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="9" text-anchor="middle" fill="#111">ROAD TRAIN</text>
+    <!-- steer + tri-drive -->
+    <use href="#wheel" x="474" y="368"/>
+    <use href="#wheel" x="366" y="368"/><use href="#wheel" x="382" y="368"/><use href="#wheel" x="398" y="368"/>
   </g>
-  <!-- title -->
   <text x="256" y="120" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="78" text-anchor="middle" fill="#fff" stroke="#7a2e14" stroke-width="10" paint-order="stroke" letter-spacing="-1">LET'S</text>
   <text x="256" y="196" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="78" text-anchor="middle" fill="#ff7ab8" stroke="#7a2e14" stroke-width="10" paint-order="stroke" letter-spacing="-1">HAUL</text>
 </svg>
