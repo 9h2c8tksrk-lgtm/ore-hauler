@@ -15,42 +15,56 @@
     <linearGradient id="chromeV" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#f4f6f8"/><stop offset=".5" stop-color="#b9bfc6"/><stop offset="1" stop-color="#7c828a"/>
     </linearGradient>
-    <g id="wheel"><circle r="14" fill="#151515"/><circle r="6.5" fill="#c9ccd0"/><circle r="2.5" fill="#444"/></g>
-    <g id="tipper">
-      <!-- ore heaped in the tub -->
-      <path d="M4 310 Q22 290 44 292 Q66 290 84 310 Z" fill="#9a3c18"/>
-      <path d="M14 306 Q30 294 44 296 Q60 294 74 306 Z" fill="#d0662f"/>
-      <!-- side tipper tub: straight sides, ribbed, rounded belly -->
-      <path d="M2 306 H86 V338 Q86 350 74 350 H14 Q2 350 2 338 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
-      <rect x="2" y="306" width="84" height="5" fill="#ffd0e6"/>
-      <g fill="#c94f8c"><rect x="15" y="311" width="4" height="38"/><rect x="31" y="311" width="4" height="38"/><rect x="53" y="311" width="4" height="38"/><rect x="69" y="311" width="4" height="38"/></g>
-      <!-- tipping hinge rail + ram -->
-      <rect x="4" y="349" width="80" height="4" fill="#e8b100"/>
-      <rect x="40" y="340" width="8" height="16" rx="2" fill="url(#chrome)"/>
-      <!-- chassis + tri-axle group -->
-      <rect x="2" y="353" width="84" height="7" fill="#262626"/>
-      <use href="#wheel" x="48" y="368"/><use href="#wheel" x="63" y="368"/><use href="#wheel" x="78" y="368"/>
+    <radialGradient id="rim" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#c3c8ce"/><stop offset="1" stop-color="#7f858c"/></radialGradient>
+    <!-- wheel, radius 10; scaled per use -->
+    <g id="wheel">
+      <circle r="10" fill="#111"/>
+      <circle r="8.6" fill="none" stroke="#2c2c2c" stroke-width="1.4"/>
+      <path d="M-7 -6.5 A10 10 0 0 1 6 -7.8" stroke="#3d3d3d" stroke-width="1.4" fill="none"/>
+      <circle r="5.4" fill="url(#rim)" stroke="#6b7076" stroke-width=".8"/>
+      <g fill="#555"><circle cx="0" cy="-3.3" r=".8"/><circle cx="3.1" cy="-1" r=".8"/><circle cx="1.9" cy="2.7" r=".8"/><circle cx="-1.9" cy="2.7" r=".8"/><circle cx="-3.1" cy="-1" r=".8"/></g>
+      <circle r="1.8" fill="#8a9097"/>
     </g>
+    <!-- side tipper, x 0 (rear) .. 96 (front) -->
+    <g id="tipper">
+      <path d="M4 310 Q24 289 48 291 Q72 289 92 310 Z" fill="#9a3c18"/>
+      <path d="M16 306 Q34 293 48 295 Q64 293 80 306 Z" fill="#d0662f"/>
+      <path d="M2 306 H94 V338 Q94 350 82 350 H14 Q2 350 2 338 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
+      <rect x="2" y="306" width="92" height="5" fill="#ffd0e6"/>
+      <g fill="#c94f8c"><rect x="16" y="311" width="4" height="38"/><rect x="34" y="311" width="4" height="38"/><rect x="58" y="311" width="4" height="38"/><rect x="76" y="311" width="4" height="38"/></g>
+      <rect x="4" y="349" width="88" height="4" fill="#e8b100"/>
+      <rect x="44" y="341" width="8" height="15" rx="2" fill="url(#chrome)"/>
+      <rect x="0" y="353" width="96" height="6" fill="#262626"/>
+      <!-- rear tri-axle group on air bags -->
+      <rect x="4" y="358" width="54" height="4" fill="#3a3a3a"/>
+      <g fill="#1f1f1f"><rect x="8" y="358" width="6" height="4"/><rect x="27" y="358" width="6" height="4"/><rect x="46" y="358" width="6" height="4"/></g>
+      <use href="#wheel" transform="translate(11 371) scale(.9)"/><use href="#wheel" transform="translate(30 371) scale(.9)"/><use href="#wheel" transform="translate(49 371) scale(.9)"/>
+      <rect x="-2" y="355" width="3" height="22" fill="#151515"/>
+      <rect x="0" y="342" width="4" height="4" fill="#ff3030"/>
+    </g>
+    <!-- converter dolly under a trailer's front, drawbar forward to the trailer ahead (local 96..108) -->
     <g id="dolly">
-      <rect x="-12" y="356" width="28" height="4" fill="#3a3a3a"/>
-      <use href="#wheel" x="6" y="368"/>
+      <rect x="64" y="359" width="34" height="5" fill="#2e2e2e"/>
+      <path d="M96 361 L109 357" stroke="#e8b100" stroke-width="3"/>
+      <use href="#wheel" transform="translate(72 371) scale(.9)"/><use href="#wheel" transform="translate(91 371) scale(.9)"/>
     </g>
   </defs>
   <rect width="512" height="512" fill="url(#sky)"/>
   <circle cx="130" cy="250" r="46" fill="#fff1b8" opacity=".9"/>
   <path d="M0 290 Q90 262 180 284 T380 278 T512 286 V512 H0 Z" fill="#9c4a2a" opacity=".55"/>
   <rect y="356" width="512" height="156" fill="url(#dirt)"/>
-  <g transform="translate(0,34)">
-    <rect y="372" width="512" height="44" fill="#3a3330"/>
-    <rect y="392" width="512" height="3" fill="#e8b100" opacity=".8"/>
-    <!-- four side tippers, dollies between -->
-    <use href="#tipper" x="-30"/>
-    <use href="#dolly" x="58"/><use href="#tipper" x="66"/>
-    <use href="#dolly" x="154"/><use href="#tipper" x="162"/>
-    <use href="#dolly" x="250"/><use href="#tipper" x="258"/>
-
+    <rect y="400" width="512" height="50" fill="#3a3330"/>
+  <rect y="424" width="512" height="3" fill="#e8b100" opacity=".8"/>
+  <g transform="translate(74 87) scale(.86)">
+    <ellipse cx="216" cy="381" rx="300" ry="5" fill="#000" opacity=".3"/>
+    <!-- four side tippers: rear tri-axles, dolly under each trailer's front -->
+    <use href="#tipper" x="-70"/><use href="#dolly" x="-70"/>
+    <use href="#tipper" x="38"/><use href="#dolly" x="38"/>
+    <use href="#tipper" x="146"/><use href="#dolly" x="146"/>
+    <use href="#tipper" x="254"/>
     <!-- long-nose prime mover facing right -->
-    <rect x="346" y="346" width="156" height="12" fill="#262626"/>
+    <rect x="318" y="346" width="184" height="10" fill="#262626"/>
+    <rect x="334" y="343" width="22" height="4" fill="#555"/>
     <!-- sleeper -->
     <path d="M352 352 V230 Q352 222 360 222 H384 V352 Z" fill="url(#pink)" stroke="#8d2f5d" stroke-width="2"/>
     <rect x="358" y="236" width="20" height="5" fill="#ffd0e6" opacity=".7"/>
@@ -70,7 +84,7 @@
     <!-- air cleaner on the cowl -->
     <rect x="432" y="290" width="12" height="38" rx="5" fill="url(#chrome)"/>
     <!-- chrome fuel tank -->
-    <rect x="388" y="328" width="40" height="20" rx="9" fill="url(#chromeV)"/>
+    <rect x="398" y="330" width="38" height="18" rx="8" fill="url(#chromeV)"/>
     <!-- twin chrome stacks behind the cab -->
     <rect x="346" y="168" width="8" height="180" rx="3" fill="url(#chrome)"/>
     <rect x="384" y="176" width="7" height="52" rx="3" fill="url(#chrome)"/>
@@ -84,8 +98,11 @@
     <rect x="386" y="204" width="56" height="16" rx="2" fill="#e8b100" stroke="#222" stroke-width="2"/>
     <text x="414" y="216" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="9" text-anchor="middle" fill="#111">ROAD TRAIN</text>
     <!-- steer + tri-drive -->
-    <use href="#wheel" x="474" y="368"/>
-    <use href="#wheel" x="366" y="368"/><use href="#wheel" x="382" y="368"/><use href="#wheel" x="398" y="368"/>
+    <!-- steer axle + tri-drive under the first trailer's front -->
+    <use href="#wheel" transform="translate(474 368) scale(1.2)"/>
+    <rect x="326" y="355" width="66" height="4" fill="#3a3a3a"/>
+    <use href="#wheel" transform="translate(336 369) scale(1.1)"/><use href="#wheel" transform="translate(359 369) scale(1.1)"/><use href="#wheel" transform="translate(382 369) scale(1.1)"/>
+    <rect x="319" y="352" width="3" height="26" fill="#151515"/>
   </g>
   <text x="256" y="120" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="78" text-anchor="middle" fill="#fff" stroke="#7a2e14" stroke-width="10" paint-order="stroke" letter-spacing="-1">LET'S</text>
   <text x="256" y="196" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="78" text-anchor="middle" fill="#ff7ab8" stroke="#7a2e14" stroke-width="10" paint-order="stroke" letter-spacing="-1">HAUL</text>
