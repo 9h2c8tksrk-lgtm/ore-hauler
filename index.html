@@ -2259,13 +2259,13 @@ const MY_ROADS = [   // x0, y0, x1, y1, surface
   [1060, 60, 1210, 1270, 'haul'],                        // the wide haul road: room for the big dump trucks
   [1210, 640, 1370, 700, 'haul'], [1290, 640, 1370, 1000, 'haul'], [1210, 940, 1370, 1000, 'haul'],   // through the dome
   [440, 0, 1250, 190, 'haul']];                          // the ROM pad: the haul road and both bowser lanes all run onto it
-const MY_BLDGS = [   // transportables, end-on to the stop sign; doors on the west side, onto the footpath
-  { n: 'CRIB ROOM', x0: 795, y0: 880, x1: 925, y1: 1010, roof: '#4f7a5a', door: { x: 786, y: 945 } },
-  { n: 'PRODUCTION SUPERVISOR', x0: 795, y0: 740, x1: 925, y1: 860, roof: '#5b6f86', door: { x: 786, y: 800 } },
-  { n: 'TOILETS', x0: 805, y0: 620, x1: 915, y1: 712, roof: '#7a6a5a', door: { x: 796, y: 666 } }];
+const MY_BLDGS = [   // transportables, end-on to the stop sign; doors on the east side, facing the workshop dome across the footpath
+  { n: 'CRIB ROOM', x0: 795, y0: 880, x1: 925, y1: 1010, roof: '#4f7a5a', door: { x: 934, y: 945 } },
+  { n: 'PRODUCTION SUPERVISOR', x0: 795, y0: 740, x1: 925, y1: 860, roof: '#5b6f86', door: { x: 934, y: 800 } },
+  { n: 'TOILETS', x0: 805, y0: 620, x1: 915, y1: 712, roof: '#7a6a5a', door: { x: 924, y: 666 } }];
 const MY_CARPARK = { x0: 790, y0: 1040, x1: 940, y1: 1150 };
 const MY_BOWSERS = [{ x: 630, y: 955, n: 1 }, { x: 630, y: 1085, n: 2 }, { x: 440, y: 955, n: 3 }, { x: 440, y: 1085, n: 4 }], MY_BW = 50, MY_BL = 104;
-const MY_TANK = { x: 985, y: 790, r: 24 }, MY_PUMP = { x: 985, y: 850, w: 28, l: 22 };
+const MY_TANK = { x: 1010, y: 760, r: 24 }, MY_PUMP = { x: 1010, y: 860, w: 28, l: 22 };   // clear of the footpath
 const MY_DOME = { x0: 1262, x1: 1398, y0: 700, y1: 940, wall: 24 };   // two-high sea containers either side, the arch over the lane
 const MY_FINGER = { x0: 1270, x1: 1470, y0: 40, y1: 520 };
 const MY_FINGERS_N = [{ n: 2, x0: 470, x1: 700, y0: 8, y1: 70 }, { n: 3, x0: 760, x1: 990, y0: 8, y1: 70 }];   // fingers 2 and 3 along the top edge of the ROM pad
@@ -2303,12 +2303,13 @@ function myMovers() {
     P(725, 450, { lk: 1 }), P(752, 310), P(1040, 310), P(1100, 260, { lk: 1 }), P(1100, 120, { lk: 1 })];
   const out = [P(890, 1880, { tp: 1 }), P(1170, 60), P(1170, 300, { lk: 1 }), P(1140, 370), P(330, 370), P(260, 440), P(260, 600, { lk: 1 }), P(260, 650, { stop: 5, lk: 1, dust: 1 }),
     P(260, 1110, { lk: 1 }), P(300, 1190), P(850, 1190), P(890, 1300, { lk: 1 }), P(890, 1800, { lk: 1 })];
-  const haul = [P(1100, 1140, { full: 1 }), P(1100, 170, { lk: 1 }), P(1135, 105, { empty: 1 }), P(1170, 170), P(1170, 600, { lk: 1 }), P(1250, 652), P(1330, 690), P(1330, 740, { lk: 1 }),
-    P(1330, 820, { stop: 7, lk: 1 }), P(1330, 900, { lk: 1 }), P(1330, 962), P(1250, 985), P(1170, 1030), P(1170, 1140, { lk: 1 }), P(1135, 1210)];
+  const haul = [P(1100, 1140, { full: 1 }), P(1100, 170, { lk: 1 }), P(1135, 105, { empty: 1 }), P(1170, 170), P(1170, 1140, { lk: 1 }), P(1135, 1210)];   // dump trucks: up and down the haul road only
+  const ldr = [P(1100, 1140), P(1100, 170, { lk: 1 }), P(1135, 105, { stop: 12 }), P(1170, 170), P(1170, 600, { lk: 1 }), P(1250, 652), P(1330, 690), P(1330, 740, { lk: 1 }),
+    P(1330, 820, { stop: 25, lk: 1, park: 1 }), P(1330, 900, { lk: 1 }), P(1330, 962), P(1250, 985), P(1170, 1030), P(1170, 1140, { lk: 1 }), P(1135, 1210)];
   const lv = [P(1135, 1246), P(790, 1246), P(725, 1150, { lk: 1 }), P(725, 450, { lk: 1 }), P(752, 310), P(1120, 310), P(1170, 380), P(1170, 1140, { lk: 1 })];
   return [
     mk('rig', inB, 9, .3), mk('rig', inA, 7, .6), mk('rig', out, 4, .5, { full: 1 }), mk('rig', out, 9, .2, { full: 1 }),
-    mk('dump', haul, 1, .4, { loaded: 1 }), mk('dump', haul, 5, .5), mk('loader', haul, 12, .5),
+    mk('dump', haul, 1, .4, { loaded: 1 }), mk('dump', haul, 4, .5), mk('loader', ldr, 9, .5),
     mk('ute', lv, 2, .5), mk('ute', lv, 6, .3), mk('water', lv, 4, .5)];
 }
 // collision circles of a mover, world units
@@ -2427,7 +2428,7 @@ function myAct() {   // E or the action button
   const d = myCabDoor();
   if (myHitStatic(d.x, d.y, 4)) { flash('No room to open the door here'); return; }
   rmy.foot = { x: d.x, y: d.y, dir: rmy.h + Math.PI / 2, ph: 0 };
-  flash(myInDome() ? 'Hard hat on. The mechanics have it: walk over to the buildings if you like (use the crossing)' : rmy.cribDone ? 'Hard hat on. Out of the cab' : 'Hard hat on. Walk to the crib room: the doors are on the footpath side');
+  flash(myInDome() ? 'Hard hat on. The mechanics have it: walk over to the buildings if you like (use the crossing)' : rmy.cribDone ? 'Hard hat on. Out of the cab' : 'Hard hat on. Walk to the crib room: its door faces the workshop dome');
 }
 function myCrash(why, p) {
   if (rmy.cd > 0) { rmy.x = p.x; rmy.y = p.y; rmy.h = p.h; rmy.j = p.j; rmy.v = 0; return; }
@@ -2579,7 +2580,7 @@ function drawRomYard() {
   flat(1210, MY_XING.y0, 1290, MY_XING.y1, '#b8b2a8'); flat(925, MY_XING.y0, 1060, MY_XING.y1, '#b8b2a8');   // walkways to the dome and the buildings
   flat(MY_CARPARK.x0, MY_CARPARK.y0, MY_CARPARK.x1, MY_CARPARK.y1, '#8b8580');
   for (let k = 0; k <= 5; k++) flat(MY_CARPARK.x0 + 5 + k * 28, MY_CARPARK.y0 + 30, MY_CARPARK.x0 + 7 + k * 28, MY_CARPARK.y1 - 6, '#f4f4f4');
-  flat(764, 612, 795, 1040, '#b8b2a8'); flat(795, 1010, 925, 1040, '#b8b2a8');
+  flat(925, 612, 960, 1124, '#b8b2a8'); flat(915, 612, 925, 712, '#b8b2a8');   // footpath along the doors, joining the walkway to the crossing
   flat(MY_DUST.x0, MY_DUST.y0, MY_DUST.x1, MY_DUST.y1, '#5a4a44');
   for (const [px, py, r] of [[230, 590, 16], [290, 640, 20], [245, 690, 14]]) { const [vx, vy] = V(px, py); if (near(vy)) flatEllipse(vx, vy, r * Z, r * Z * .6, 'rgba(150,200,225,.3)'); }
   for (const b of MY_BOWSERS) flat(b.x - MY_BW / 2 - 10, b.y - MY_BL / 2 - 10, b.x + MY_BW / 2 + 10, b.y + MY_BL / 2 + 10, '#9aa0a3');
@@ -2595,9 +2596,9 @@ function drawRomYard() {
   for (const b of MY_BLDGS) {
     const bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2, w = b.x1 - b.x0, l = b.y1 - b.y0;
     wall(bx, by, w, l, 0, 42, '#eeeae0'); wall(bx, by, w + 4, l + 4, 42, 46, b.roof);
-    for (let k = 0; k < 3; k++) wall(b.x0 - .5, b.y0 + l * (k + .5) / 3 + (k === 1 ? 0 : 0), 1, 16, 16, 30, '#2b3440');
-    wall(b.x0 - 1, b.door.y, 2, 14, 0, 32, '#1f2d4a'); wall(b.x0 - 6, b.door.y, 10, 20, 0, 3, '#a38f6e');
-    label(b.x0 - 4, b.door.y, 48, b.n === 'PRODUCTION SUPERVISOR' ? 'PROD SUPERVISOR' : b.n, 17, '#ffe36b');
+    for (let k = 0; k < 3; k++) if (k !== 1) for (const wx of [b.x0 - .5, b.x1 + .5]) wall(wx, b.y0 + l * (k + .5) / 3, 1, 16, 16, 30, '#2b3440');   // windows both sides
+    wall(b.x1 + 1, b.door.y, 2, 14, 0, 32, '#1f2d4a'); wall(b.x1 + 6, b.door.y, 10, 20, 0, 3, '#a38f6e');   // door and step on the dome side
+    label(b.x1 + 4, b.door.y, 48, b.n === 'PRODUCTION SUPERVISOR' ? 'PROD SUPERVISOR' : b.n, 17, '#ffe36b');
   }
   wall(MY_PUMP.x, MY_PUMP.y, MY_PUMP.w, MY_PUMP.l, 0, 24, '#c9ccce'); wall(MY_PUMP.x, MY_PUMP.y, MY_PUMP.w + 1, MY_PUMP.l + 1, 24, 27, '#1d5fb4');
   { const [vx, vy] = V(MY_TANK.x, MY_TANK.y); if (near(vy)) list.push({ y: vy, fn: () => { prism(vx, vy, MY_TANK.r * 2 * Z * .9, MY_TANK.r * 2 * Z * .9, 0, 60, '#4f8a5c', ang); prism(vx, vy, MY_TANK.r * 2 * Z * .92, MY_TANK.r * 2 * Z * .92, 60, 63, '#3f6e4a', ang); } }); }
@@ -2706,7 +2707,7 @@ function drawRomYardHud() {
   const bw = !rmy.foot && myBowser();
   const hint = rmy.crib ? 'Crib break...' :
     !rmy.stopDone ? 'Come to a full stop at the STOP sign' :
-    rmy.foot ? (myAtCab() ? 'E: climb back in' : myAtDoor() ? `E: go into the ${myAtDoor().n.toLowerCase()}` : rmy.cribDone ? 'Walk back to the truck (green circle by the cab door)' : 'Walk to the CRIB ROOM door, on the footpath side') :
+    rmy.foot ? (myAtCab() ? 'E: climb back in' : myAtDoor() ? `E: go into the ${myAtDoor().n.toLowerCase()}` : rmy.cribDone ? 'Walk back to the truck (green circle by the cab door)' : 'Walk to the CRIB ROOM door: the doors face the workshop dome') :
     rmy.svcOn && hp < 100 ? 'Mechanics repairing the truck...' :
     rmy.fuel < .95 ? (bw ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'Hold FUEL to fill up, or CLIMB OUT' : 'Hold F to fill up, E to climb out') : 'Stop alongside the bowser') : 'Bowsers are left of the stop sign: pull up alongside one') :
     !rmy.cribDone ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'CLIMB OUT for crib, or drive on to the ROM' : 'E: climb out for crib, or drive on to the ROM') : 'Park up and climb out for crib, or head on to the ROM') :
@@ -4623,7 +4624,7 @@ function enterShRoom(k) {   // (the hint names the room)
   else flash(SHR[k].hint);
 }
 function leaveShRoom() {
-  if (shrRom) { shrRom = false; const b = MY_BLDGS.find(b => MY_ROOM[b.n] === shRoom); state = 'romyard'; rmy.foot = { x: b.door.x - 8, y: b.door.y, dir: -Math.PI / 2, ph: 0 }; rmy.crib = null; ptrs.clear(); syncBtns();
+  if (shrRom) { shrRom = false; const b = MY_BLDGS.find(b => MY_ROOM[b.n] === shRoom); state = 'romyard'; rmy.foot = { x: b.door.x + 8, y: b.door.y, dir: Math.PI / 2, ph: 0 }; rmy.crib = null; ptrs.clear(); syncBtns();
     flash(rmy.cribDone ? 'Back outside. Walk back to your truck, or into another building' : 'Back outside'); return; }
   const b = SH_BLDGS[SHR[shRoom].bld], d = shRoomDoor(shRoom), n = shDoorN(b);
   state = 'workshopfoot'; workshopFoot.x = d.x + n.x * 18; workshopFoot.y = d.y + n.y * 18; footFacing = Math.atan2(n.y, n.x); footCamH = footFacing; ptrs.clear(); syncBtns();
@@ -7526,7 +7527,7 @@ const HELP = {
   tip: ['Tipping the bins', [['Open or close a lid', '1 2 3 4', 'OPEN LID'], ['Tip a bin', 'Q W E R', 'TIP BIN'], ['Change view', 'V', 'VIEW']]],
   yard: ['Workshop yard', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick'], ['Climb out', 'E when stopped', 'E'], ['Change view', 'V', 'VIEW']]],
   pit: ['Down in the pit', [['Walk along the pit', 'A D / ← →', 'Stick'], ['Look up / down', '↑ ↓', 'Follows the job'], ['Do the job', 'Hold E', 'HOLD'], ['3D or cut-away view', 'V', '3D / CUT-AWAY'], ['Climb out (inspections)', 'Esc', 'CLIMB OUT']]],
-  romyard: ['McPhee ROM yard', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick'], ['Back up slowly', 'Hold ↓ when stopped', 'Hold BRAKE when stopped'], ['Refuel alongside a bowser', 'Hold E', 'Hold FUEL'], ['Climb out / in, go into a building', 'E', 'Button']]],
+  romyard: ['McPhee ROM yard', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick'], ['Back up slowly', 'Hold ↓ when stopped', 'Hold BRAKE when stopped'], ['Refuel alongside a bowser', 'Hold F', 'Hold FUEL'], ['Climb out / in, go into a building', 'E', 'Button']]],
   ute: ['Driving the ute', [['Drive', '↑ ↓ / W S', 'GAS / BRAKE'], ['Steer', '← → / A D', 'Stick']]],
   water: ['The water cart', [['Drive', '↑ ↓ / W S', 'GAS / REV'], ['Steer', '← → / A D', 'Stick'], ['Spray on / off', 'SPACE', 'SPRAY'], ['Fill up', 'Stop at the standpipe', 'Stop at the standpipe']]],
   bus: ['The Hiace', [['Skip the ride', 'SPACE', 'Tap']]] };
