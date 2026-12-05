@@ -7492,8 +7492,9 @@ const CHAPTERS = [
   { t: 'Down the highway', s: 'Trailers loaded, hit the road' },
   { t: 'Tip at the Skyway', s: 'Open the lids and tip over the wall' },
   { t: 'Back to the ROM', s: 'The empty run home for another load' },
-  { t: 'McPhee ROM yard', s: 'Stop sign, refuel, crib, then up to Finger 1' }];
-const chapTop = () => chapReached >= 4 ? Math.max(5, chapReached) : chapReached;   // the ROM yard opens with the run back to the ROM
+  { t: 'McPhee ROM yard', s: 'Stop sign, refuel, crib, then on to load' }];
+const ALL_CHAPTERS_OPEN = true;   // testing: every part of the shift can be started from the menu (set false to unlock them by playing again)
+const chapTop = () => ALL_CHAPTERS_OPEN ? CHAPTERS.length - 1 : chapReached >= 4 ? Math.max(5, chapReached) : chapReached;   // the ROM yard opens with the run back to the ROM
 let chapReached = Math.max(2, +(localStorage.oreChap || 2) || 2), shift = null, safetyToast = null, helpCard = null, clip = false;
 const helpSeen = (() => { try { return JSON.parse(localStorage.oreSeen || '{}'); } catch (e) { return {}; } })();
 function shiftReset() { shift = { safe: 0, log: [], wrong: 0, wild: 0, trainOk: false, trainStopped: false, tipped: false, loaded: false, camp: false, chap: -1, t0: 0, toeWarn: 0, lv: null }; }
