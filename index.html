@@ -2252,13 +2252,13 @@ const MY_STOP = { x: 830, y: 1270 };                    // stop line across the 
 const MY_ROADS = [   // x0, y0, x1, y1, surface
   [800, 1270, 920, 1900, 'seal'],                        // main entrance, up the hill
   [150, 1160, 1250, 1270, 'seal'],                       // cross road at the stop sign
-  [690, 390, 760, 1160, 'lane'],                         // single lane A, past the left of the buildings
-  [500, 390, 570, 1160, 'lane'],                         // single lane B, between the two lots of bowsers
+  [690, 180, 760, 1160, 'lane'],                         // single lane A, past the left of the buildings and on through to the ROM
+  [500, 180, 570, 1160, 'lane'],                         // single lane B, between the two lots of bowsers and on through to the ROM
   [200, 390, 320, 1160, 'seal'],                         // the oncoming road with the dust down
   [150, 290, 1250, 390, 'lane'],                         // top road joining them all to the haul road
   [1060, 60, 1210, 1270, 'haul'],                        // the wide haul road: room for the big dump trucks
   [1210, 640, 1370, 700, 'haul'], [1290, 640, 1370, 1000, 'haul'], [1210, 940, 1370, 1000, 'haul'],   // through the dome
-  [960, 0, 1250, 190, 'haul']];                          // the ROM pad at Finger 1
+  [440, 0, 1250, 190, 'haul']];                          // the ROM pad: the haul road and both bowser lanes all run onto it
 const MY_BLDGS = [   // transportables, end-on to the stop sign; doors on the west side, onto the footpath
   { n: 'CRIB ROOM', x0: 795, y0: 880, x1: 925, y1: 1010, roof: '#4f7a5a', door: { x: 786, y: 945 } },
   { n: 'PRODUCTION SUPERVISOR', x0: 795, y0: 740, x1: 925, y1: 860, roof: '#5b6f86', door: { x: 786, y: 800 } },
@@ -2268,6 +2268,8 @@ const MY_BOWSERS = [{ x: 630, y: 955, n: 1 }, { x: 630, y: 1085, n: 2 }, { x: 44
 const MY_TANK = { x: 985, y: 790, r: 24 }, MY_PUMP = { x: 985, y: 850, w: 28, l: 22 };
 const MY_DOME = { x0: 1262, x1: 1398, y0: 700, y1: 940, wall: 24 };   // two-high sea containers either side, the arch over the lane
 const MY_FINGER = { x0: 1270, x1: 1470, y0: 40, y1: 520 };
+const MY_FINGERS_N = [{ n: 2, x0: 470, x1: 700, y0: 8, y1: 70 }, { n: 3, x0: 760, x1: 990, y0: 8, y1: 70 }];   // fingers 2 and 3 along the top edge of the ROM pad
+const MY_PAD = { x0: 440, x1: 1250, y: 175 };   // drive the cab's nose north of y onto the pad to load
 const MY_DUST = { x0: 200, x1: 320, y0: 560, y1: 720 };
 const MY_CP_UTES = [[815, 1095], [875, 1095]];
 const MY_ACT = [340, 570, 132, 52];
@@ -2278,7 +2280,7 @@ const myRects = () => [
   ...MY_BOWSERS.map(b => [b.x - MY_BW / 2, b.y - MY_BL / 2, b.x + MY_BW / 2, b.y + MY_BL / 2]),
   [MY_PUMP.x - MY_PUMP.w / 2, MY_PUMP.y - MY_PUMP.l / 2, MY_PUMP.x + MY_PUMP.w / 2, MY_PUMP.y + MY_PUMP.l / 2],
   [MY_DOME.x0, MY_DOME.y0, MY_DOME.x0 + MY_DOME.wall, MY_DOME.y1], [MY_DOME.x1 - MY_DOME.wall, MY_DOME.y0, MY_DOME.x1, MY_DOME.y1],
-  [MY_FINGER.x0, MY_FINGER.y0, MY_FINGER.x1, MY_FINGER.y1],
+  [MY_FINGER.x0, MY_FINGER.y0, MY_FINGER.x1, MY_FINGER.y1], ...MY_FINGERS_N.map(f => [f.x0, f.y0, f.x1, f.y1]),
   ...MY_CP_UTES.map(([x, y]) => [x - 9, y - 22, x + 9, y + 22]),
   [MY_STOP.x - 46, MY_STOP.y + 6, MY_STOP.x - 40, MY_STOP.y + 12]];
 const myHitStatic = (x, y, m) => myRects().some(r => x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) || Math.hypot(x - MY_TANK.x, y - MY_TANK.y) < MY_TANK.r + m;
@@ -2417,7 +2419,7 @@ const MY_SUP_LINES = [
 function myAct() {   // E or the action button
   if (!rmy || rmy.crib) return;
   if (rmy.foot) {
-    if (myAtCab()) { rmy.foot = null; flash(rmy.fuel < .95 ? 'Back in the cab. Bowsers next' : 'Back in the cab. Up the haul road to Finger 1'); return; }
+    if (myAtCab()) { rmy.foot = null; flash(rmy.fuel < .95 ? 'Back in the cab. Bowsers next' : 'Back in the cab. On to the ROM to load'); return; }
     const b = myAtDoor(); if (b) myEnterRoom(b);
     return;
   }
@@ -2444,7 +2446,7 @@ function updateRomYard(dt) {
   if (bw && Math.abs(rmy.v) < 1 && (keys.KeyF || rmyHold) && rmy.fuel < 1) {   // refuelling: hold F or the FUEL button
     rmy.v = 0; rmy.fuel = Math.min(1, rmy.fuel + dt * .2);
     if (Math.random() < dt * 6) particles.push({ x: rmy.x, y: rmy.y, vx: 0, vy: -20, l: .4, col: '#e8d27a' });
-    if (rmy.fuel >= 1 && !rmy.fuelDone) { rmy.fuelDone = true; safe(2, `Refuelled at bowser ${bw.n}`); flash(rmy.cribDone ? 'Full tank! Up the haul road to Finger 1' : 'Full tank! Park up and climb out for crib, or head up to Finger 1'); }
+    if (rmy.fuel >= 1 && !rmy.fuelDone) { rmy.fuelDone = true; safe(2, `Refuelled at bowser ${bw.n}`); flash(rmy.cribDone ? 'Full tank! Drive straight on up the lane to the ROM to load' : 'Full tank! Climb out for crib, or drive straight on up the lane to the ROM'); }
     return;
   }
   if (up) rmy.v += (rmy.v < 0 ? 140 : 55) * dt;
@@ -2466,7 +2468,7 @@ function updateRomYard(dt) {
   if (pts.some(p => myHitStatic(p.x, p.y, 7))) return myCrash('Hit something! Watch your trailers on the turns', prev);
   if (Math.abs(rmy.v) > 1 && rmy.movers.some(m => myMoverPts(m).some(a => pts.some(b => Math.hypot(a.x - b.x, a.y - b.y) < a.r + 8)))) return myCrash('Collision with another vehicle!', prev);   // standing still, it's the other driver's job to wait
   // up the haul road onto the ROM pad at Finger 1: on to loading
-  if (f.y < 175 && f.x > 960 && f.x < 1250) {
+  if (f.y < MY_PAD.y && f.x > MY_PAD.x0 && f.x < MY_PAD.x1) {
     if (rmy.fuel < .95) { myCrash('Low on fuel: fill up at the bowsers before you load', prev); shake = 0; return; }
     startSecondLoad(); rmy = null; return;
   }
@@ -2647,6 +2649,13 @@ function drawRomYard() {
     for (let y = F.y0 + 30; y < F.y1; y += 70) { const [vx, vy] = V(F.x0 - 8, y); if (near(vy)) list.push({ y: vy, fn: () => { prism(vx, vy, 1.5, 1.5, 0, 30, '#ddd', ang); const [sx, sy] = P(vx, vy, 30), s = sc(vy); rect(sx, sy, 9 * s, 6 * s, '#d22'); } }); }
     label(1135, 200, 40, 'FINGER 1: LOAD HERE', 18, '#ffe36b');
   }
+  for (const F of MY_FINGERS_N) {
+    const fy = (F.y0 + F.y1) / 2, h = F.y1 - F.y0, n = 6, l = (F.x1 - F.x0) / n;
+    for (let k = 0; k < n; k++) { const xx = F.x0 + l * (k + .5); for (const [d, z0, z1, col] of [[h, 0, 18, '#7a3016'], [h * .7, 18, 36, '#8a3a1a'], [h * .4, 36, 50, '#9a4622']]) { const [vx, vy] = V(xx, fy); if (near(vy)) list.push({ y: vy, fn: () => prism(vx, vy, l * Z + 1, d * Z, z0, z1, col, ang) }); } }
+    for (let x = F.x0 + 25; x < F.x1; x += 60) { const [vx, vy] = V(x, F.y1 + 6); if (near(vy)) list.push({ y: vy, fn: () => { prism(vx, vy, 1.5, 1.5, 0, 30, '#ddd', ang); const [sx, sy] = P(vx, vy, 30), s = sc(vy); rect(sx, sy, 9 * s, 6 * s, F.n === 2 ? '#e8b100' : '#1d5fb4'); } }); }
+    label((F.x0 + F.x1) / 2, F.y1 + 30, 40, `FINGER ${F.n}`, 16, '#ffe36b');
+  }
+  for (const x of [535, 725]) label(x, 230, 34, 'ROM ▲ LOADING', 14, '#ffe36b');
   for (const [x, y] of [[600, 1290], [1000, 1290], [1240, 220]]) { const [vx, vy] = V(x, y); if (near(vy)) list.push({ y: vy, fn: () => lightTower3(vx, vy, ang, Z) }); }
   // traffic and the player
   const rig = (J, x, y, h, f) => {
@@ -2680,7 +2689,7 @@ function myMiniMap() {   // top-down map of the yard, north up
   for (const b of MY_BLDGS) rect(X(b.x0), Y(b.y0), (b.x1 - b.x0) * k, (b.y1 - b.y0) * k, '#eee');
   for (const b of MY_BOWSERS) rect(X(b.x - MY_BW / 2), Y(b.y - MY_BL / 2), MY_BW * k, MY_BL * k, '#f2c200');
   rect(X(MY_DOME.x0), Y(MY_DOME.y0), (MY_DOME.x1 - MY_DOME.x0) * k, (MY_DOME.y1 - MY_DOME.y0) * k, 'rgba(240,240,236,.8)');
-  rect(X(MY_FINGER.x0), Y(MY_FINGER.y0), (MY_FINGER.x1 - MY_FINGER.x0) * k, (MY_FINGER.y1 - MY_FINGER.y0) * k, '#5a200c');
+  for (const F of [MY_FINGER, ...MY_FINGERS_N]) rect(X(F.x0), Y(F.y0), (F.x1 - F.x0) * k, (F.y1 - F.y0) * k, '#5a200c');
   rect(X(MY_DUST.x0), Y(MY_DUST.y0), (MY_DUST.x1 - MY_DUST.x0) * k, (MY_DUST.y1 - MY_DUST.y0) * k, 'rgba(150,200,240,.6)');
   ctx.fillStyle = '#d22'; ctx.beginPath(); ctx.arc(X(MY_STOP.x - 43), Y(MY_STOP.y + 9), 2.2, 0, 7); ctx.fill();
   for (const m of rmy.movers) { ctx.fillStyle = m.kind === 'rig' ? '#f062a4' : m.kind === 'ute' ? '#fff' : m.kind === 'water' ? '#4a93dc' : '#f2b200'; ctx.beginPath(); ctx.arc(X(m.x), Y(m.y), 1.8, 0, 7); ctx.fill(); }
@@ -2700,11 +2709,11 @@ function drawRomYardHud() {
     rmy.foot ? (myAtCab() ? 'E: climb back in' : myAtDoor() ? `E: go into the ${myAtDoor().n.toLowerCase()}` : rmy.cribDone ? 'Walk back to the truck (green circle by the cab door)' : 'Walk to the CRIB ROOM door, on the footpath side') :
     rmy.svcOn && hp < 100 ? 'Mechanics repairing the truck...' :
     rmy.fuel < .95 ? (bw ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'Hold FUEL to fill up, or CLIMB OUT' : 'Hold F to fill up, E to climb out') : 'Stop alongside the bowser') : 'Bowsers are left of the stop sign: pull up alongside one') :
-    !rmy.cribDone ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'CLIMB OUT for crib, or drive on to Finger 1' : 'E: climb out for crib, or drive on to Finger 1') : 'Park up and climb out for crib, or head for Finger 1') :
-    'Haul road past the dome to Finger 1: the loader is waiting';
+    !rmy.cribDone ? (Math.abs(rmy.v) < 1 ? (isTouch ? 'CLIMB OUT for crib, or drive on to the ROM' : 'E: climb out for crib, or drive on to the ROM') : 'Park up and climb out for crib, or head on to the ROM') :
+    'On to the ROM to load: straight up a bowser lane, or the haul road past the dome';
   text(hint, W / 2, 52, 14, '#ddd');
-  const items = [['Stop sign', rmy.stopDone && rmy.stopped], ['Refuel', rmy.fuelDone], ['Crib break', rmy.cribDone], ['Finger 1', false]];
-  rrect([6, 72, 118, 86], 'rgba(8,18,30,.7)', 'rgba(255,255,255,.25)', 6, 1);
+  const items = [['Stop sign', rmy.stopDone && rmy.stopped], ['Refuel', rmy.fuelDone], ['Crib break', rmy.cribDone], ['Load at the ROM', false]];
+  rrect([6, 72, 136, 86], 'rgba(8,18,30,.7)', 'rgba(255,255,255,.25)', 6, 1);
   items.forEach(([s, ok], i) => text(`${ok ? '✔' : '○'} ${s}`, 14, 92 + i * 19, 13, ok ? '#7de0a3' : '#e6edf3', 'left'));
   myMiniMap();
   if (msgT > 0) msgBox(msg, 200, 15);
