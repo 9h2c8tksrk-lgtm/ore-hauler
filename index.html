@@ -53,7 +53,7 @@ const GATE = { x: 960, w: 140 };
 const LV = { x: 330 + 33 + 5 * 66, y: 520 + 75, h: Math.PI };   // service LV parked in workshop bay 6 (no pit), nose to the bay mouth
 const LIGHT_TOWERS = [[44, 44], [1056, 44], [44, 1456], [1058, 1452]];             // pink lighting towers in each corner of the yard
 const BUND = 24, BUND_H = 26, BUND_GAP = GATE.w / 2 + 8;   // earth bund round the yard edge: width, height, half-width of the opening at the gate   // yard entry/exit gap in the bottom fence
-const CONT = [{ x: 734, y: 520, w: 46, h: 140, c: '#2f6f9f' }, { x: 826, y: 520, w: 46, h: 140, c: '#b5482f' }];   // sea containers beside the workshop's right end
+const CONT = [{ x: 734, y: 520, w: 46, h: 140, c: '#e2d8cc' }, { x: 826, y: 520, w: 46, h: 140, c: '#d9cbbd' }];   // white, aged red-pink by the Pilbara dust   // sea containers beside the workshop's right end
 const SHELTER = { x: 780, y: 520, w: 46, h: 140 };   // arched shelter between them
 const LADDER = { x: 88, y: 1102 }, BEACON_AT = { x: 95, y: 1104, z: 48 };   // beside the second parked truck's cab; its left roof beacon is being swapped
 // four long transportable buildings round a square courtyard (a pinwheel, long sides facing across it); n is the face's outward normal, pointing into the yard
@@ -2573,7 +2573,7 @@ function drawRomYard() {
     ctx.fillStyle = '#7a3016'; ctx.beginPath(); ctx.moveTo(x - w, y); ctx.lineTo(x - w * .35, y - h); ctx.lineTo(x + w * .35, y - h); ctx.lineTo(x + w, y); ctx.fill();
     ctx.fillStyle = '#9a4a24'; ctx.beginPath(); ctx.moveTo(x - w * .5, y - h * .55); ctx.lineTo(x - w * .3, y - h); ctx.lineTo(x + w * .3, y - h); ctx.lineTo(x + w * .2, y - h * .6); ctx.fill(); });
   far((MY_DOME.x0 + MY_DOME.x1) / 2, (MY_DOME.y0 + MY_DOME.y1) / 2, 136, 100, (x, y, w, h) => {
-    rect(x - w / 2, y - h * .5, w * .18, h * .5, '#2f6fb0'); rect(x + w / 2 - w * .18, y - h * .5, w * .18, h * .5, '#b8452e');
+    rect(x - w / 2, y - h * .5, w * .18, h * .5, '#dccfc2'); rect(x + w / 2 - w * .18, y - h * .5, w * .18, h * .5, '#d8c6b5');
     ctx.fillStyle = '#eef0ec'; ctx.beginPath(); ctx.ellipse(x, y - h * .5, w / 2, h * .5, 0, Math.PI, 0); ctx.fill(); });
   const g = ctx.createLinearGradient(0, HOR, 0, H);
   g.addColorStop(0, '#d29a74'); g.addColorStop(.18, '#b4552f'); g.addColorStop(1, '#8c3820');
@@ -2686,10 +2686,23 @@ function drawRomYard() {
   }
   label(MY_DUST.x1 + 14, MY_DUST.y0 - 6, 34, 'DUST DOWN', 16, '#9fd8ff');
   // the workshop dome: two-high sea containers either side, the white arch over the drive-through lane
-  const CC = ['#2f6fb0', '#b8452e', '#2f7a46', '#e9ecee', '#c98f00', '#5b6f86'];
+  // white containers gone cream and pink with Pilbara dust: red-brown staining up from the ground, rust weeping from the
+  // roof seams and corner castings, a few rust patches, darker corner posts at each end
+  const CC = ['#e6ded3', '#dccfc2', '#e9e3da', '#d8c6b5', '#e2d6c9', '#d4c3b4'];
   for (const [x0, x1] of [[MY_DOME.x0, MY_DOME.x0 + MY_DOME.wall], [MY_DOME.x1 - MY_DOME.wall, MY_DOME.x1]]) {
-    const n = 6, l = (MY_DOME.y1 - MY_DOME.y0) / n;
-    for (let k = 0; k < n; k++) for (const [z0, z1, o] of [[0, 26, 0], [26, 52, 3]]) wall((x0 + x1) / 2, MY_DOME.y0 + l * (k + .5), x1 - x0 - 1, l - 1, z0, z1, CC[(k + o + (x0 > 1300 ? 2 : 0)) % CC.length]);
+    const n = 6, l = (MY_DOME.y1 - MY_DOME.y0) / n, xc = (x0 + x1) / 2, cw = x1 - x0 - 1;
+    for (let k = 0; k < n; k++) for (const [z0, z1, o] of [[0, 26, 0], [26, 52, 3]]) {
+      const yc = MY_DOME.y0 + l * (k + .5), hs = hash(k * 17 + o * 5 + x0);
+      wall(xc, yc, cw, l - 1, z0, z1, CC[(k + o + (x0 > 1300 ? 2 : 0)) % CC.length]);
+      wall(xc, yc, cw + .6, l - .4, z0, z0 + (z0 ? 3 : 8 + hs * 4), z0 ? '#c9a58b' : '#b98463');   // red dust banked up the bottom
+      for (const e of [-1, 1]) wall(xc, yc + e * (l / 2 - 1.6), cw + .5, 2, z0 + .5, z1 - .5, '#a89584');   // corner posts / door ends
+      for (const f of [-1, 1]) {   // rust runs down from the roof edge and a patch or two, on both long faces
+        const fx = xc + f * (cw / 2 + .35);
+        for (let r = 0; r < 3; r++) { const h2 = hash(k * 31 + r * 7 + o * 3 + f * 11 + x0); if (h2 < .35) continue;
+          wall(fx, yc - l / 2 + 4 + h2 * (l - 8), .4, 1.2 + h2 * 1.5, z1 - 4 - h2 * 12, z1 - .6, '#9a6248'); }
+        if (hs > .45) wall(fx, yc + (hs - .7) * l * .6, .4, 4 + hs * 4, z0 + 9, z0 + 13 + hs * 4, '#a56a4c');
+      }
+    }
   }
   { const ax0 = MY_DOME.x0 + MY_DOME.wall / 2, ax1 = MY_DOME.x1 - MY_DOME.wall / 2, N = 10, S = 8;
     const arch = k => { const a = Math.PI * k / N; return [ax0 + (ax1 - ax0) * (1 - Math.cos(a)) / 2, 52 + 52 * Math.sin(a)]; };
@@ -7201,7 +7214,8 @@ function drawWorkshopChase() {
     wall(k.x + k.w / 2, k.y + k.h / 2, k.w + 2, k.h + 2, 56, 60, '#4a5a72');   // dark roof edge
     for (const [al, ln, d0, d1, z0, z1, col] of [[0, 8, 0, .8, 0, 30, '#1f2d4a'], [0, 10, 0, 3, 0, 3, '#a38f6e'], [0, 3, 0, 1, 30, 34, '#ffd98a'], [-24, 10, 0, .8, 15, 29, '#2b3440'], [24, 10, 0, .8, 15, 29, '#2b3440'], [10, 1.6, 0, 1, 8, 15, '#c8201a'], [-16, 4, 2, 6, 0, 9, '#2f3b2f']]) { const q = faceRect(k, al, ln, d0, d1); wall(q.x + q.w / 2, q.y + q.h / 2, q.w, q.h, z0, z1, col); }   // navy door, step, light, windows, extinguisher, wheelie bin
   }
-  for (const k of CONT) wall(k.x + k.w / 2, k.y + k.h / 2, k.w, k.h, 0, 52, k.c);
+  for (const k of CONT) { wall(k.x + k.w / 2, k.y + k.h / 2, k.w, k.h, 0, 52, k.c); wall(k.x + k.w / 2, k.y + k.h / 2, k.w + .6, k.h + .6, 0, 11, '#b98463');
+    for (let r = 0; r < 6; r++) { const h2 = hash(k.x + r * 13); for (const f of [-1, 1]) wall(k.x + k.w / 2 + f * (k.w / 2 + .35), k.y + 8 + h2 * (k.h - 16), .4, 2 + h2 * 2, 40 - h2 * 16, 51.4, '#9a6248'); } }
   for (const [dx, dy] of [[2, 2], [SHELTER.w - 2, 2], [2, SHELTER.h - 2], [SHELTER.w - 2, SHELTER.h - 2]]) wall(SHELTER.x + dx, SHELTER.y + dy, 4, 4, 0, 40, '#8d959c');
   wall(SHELTER.x + SHELTER.w / 2, SHELTER.y + SHELTER.h / 2, SHELTER.w, SHELTER.h, 40, 44, '#cfd5da');
   const inside = wkParts().some(p => p.x > WK.x - 30 && p.x < WK.x + WK.w + 30 && p.y > WK.y - 30 && p.y < WK_MOUTH + 30);
