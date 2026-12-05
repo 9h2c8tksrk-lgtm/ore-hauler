@@ -150,7 +150,7 @@ cv.addEventListener('pointerdown', e => {
     if (inR(p, FIT_BTN)) { startFitter(); return; }
     if (inR(p, CHG_BTN)) { bayReady = 0; toUte(); return; }
   }
-  if ((state === 'drive' || state === 'load' || state === 'water' || state === 'workshop' || state === 'ute' || state === 'walk' || state === 'officeinside' || state === 'kitcheninside' || state === 'shopinside' || state === 'wsoffice' || state === 'shroom' || state === 'service' || state === 'workshopfoot') && inR(p, STICK.zone)) { p.stick = true; cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, p); syncBtns(); return; }
+  if ((state === 'drive' || state === 'load' || state === 'water' || state === 'workshop' || state === 'ute' || state === 'walk' || state === 'officeinside' || state === 'kitcheninside' || state === 'shopinside' || state === 'wsoffice' || state === 'shroom' || state === 'service' || state === 'workshopfoot' || state === 'parkhandover') && inR(p, STICK.zone)) { p.stick = true; cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, p); syncBtns(); return; }
   if (state === 'drive' && hurtByStock && inR(p, WS_BTN)) { toWorkshop(); return; }
   if (state === 'drive' && inR(p, DRV_VIEW_BTN)) { fpv = !fpv; return; }
   if(state==='workshopfoot'&&inR(p,[340,570,132,52])){onKey('KeyE');return;}
@@ -174,7 +174,8 @@ cv.addEventListener('pointerdown', e => {
     for (let i = 0; i < NT; i++) { if (inR(p, lidBtn(i))) toggleLid(i); else if (inR(p, tipBtn(i))) tipTrailer(i); }
     return;
   }
-  if (state === 'parkhandover') { if(inR(p,[15,610,450,100])) advanceHandover(); else {cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,p);syncBtns();} return; }
+  if (state === 'parkhandover') { if(!Object.values(DB).some(r=>inR(p,r))&&inR(p,[15,610,450,100])) advanceHandover();   // the stick (above) and GAS/BRAKE sit inside the talk box: they walk, the rest of the box talks
+    else {cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,p);syncBtns();} return; }
   if (state === 'busride') { if (bus && bus.home) { mStage = 14; state = 'mechend'; bus = null; } else arriveWorkshopMech(); return; }
   if (state === 'mechend') { reset(); state = 'menu'; return; }
   if (state === 'menu') { menuTap(p); return; }   // no tap-anywhere start
