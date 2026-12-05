@@ -48,13 +48,14 @@ def tipper(X0, dolly):
     side([(X0 + 1.2, 3.55), (X0 + 2.4, 3.8), (Xr - 2.4, 3.8), (Xr - 1.2, 3.55)], '#d0662f', L=1.25)
     # running gear
     rectS(X0 + .3, Xr - .1, 1.15, 1.45, '#262626')
-    for a in (Xr - 1.25, Xr - 2.6, Xr - 3.95): wheel(a, .5)   # rearmost (farthest) first
-    rectS(Xr - 4.6, Xr - .6, 1.0, 1.12, '#333')
+    rear = 4 if dolly else 3                       # lead trailer: tri-axle; trailers 2-4: quad-axle
+    for i in range(rear): wheel(Xr - 1.25 - 1.35 * i, .5)   # rearmost (farthest) first
+    rectS(Xr - 1.9 - 1.35 * (rear - 1), Xr - .6, 1.0, 1.12, '#333')
     rectS(Xr - .05, Xr + .1, .25, 1.15, '#151515')                       # mud flap
     if dolly:
         rectS(X0 - 2.2, X0 + .8, 1.0, 1.08, '#e8b100')                      # drawbar
-        rectS(X0 + .2, X0 + 2.6, 1.08, 1.2, '#2e2e2e')
-        for a in (X0 + 2.1, X0 + .75): wheel(a, .5)
+        rectS(X0 + .2, X0 + 3.95, 1.08, 1.2, '#2e2e2e')            # tri-axle dolly
+        for a in (X0 + 3.45, X0 + 2.1, X0 + .75): wheel(a, .5)
     # tub side: flat panel, rounded belly, ribs, top rail, hinge rail, ram
     belly = [(X0 + .05, 3.3), (Xr - .05, 3.3), (Xr - .05, 1.95), (Xr - .4, 1.6), (X0 + .4, 1.6), (X0 + .05, 1.95)]
     side(belly, 'url(#pink)', stroke='#8d2f5d', sw=1.2)
