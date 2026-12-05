@@ -2284,6 +2284,30 @@ const myRects = () => [
   ...MY_CP_UTES.map(([x, y]) => [x - 9, y - 22, x + 9, y + 22]),
   [MY_STOP.x - 46, MY_STOP.y + 6, MY_STOP.x - 40, MY_STOP.y + 12]];
 const myHitStatic = (x, y, m) => myRects().some(r => x > r[0] - m && x < r[2] + m && y > r[1] - m && y < r[3] + m) || Math.hypot(x - MY_TANK.x, y - MY_TANK.y) < MY_TANK.r + m;
+// raised gravel bunding (windrows) along every road edge: open wherever another road, the bowser islands, the car park,
+// the footpaths, the dome or the ROM pad meet the edge, and stopped short of junctions so trailers can cut the corners
+const MY_BUND_W = 9, MY_BUND_TRIM = 44;
+let myBundsCache = null;
+const myBunds = () => myBundsCache || (myBundsCache = (() => {
+  const noBund = [[570, 870, 690, 1160], [320, 870, 500, 1160], [MY_CARPARK.x0, 1000, MY_CARPARK.x1, 1160], [915, 600, 1060, 1124], [1210, MY_XING.y0 - 4, 1290, MY_XING.y1 + 4],
+    [MY_DOME.x0 - 4, MY_DOME.y0 - 6, MY_DOME.x1 + 4, MY_DOME.y1 + 6], [MY_DUST.x0 - 30, MY_DUST.y0, MY_DUST.x0, MY_DUST.y1], [MY_DUST.x1, MY_DUST.y0, MY_DUST.x1 + 30, MY_DUST.y1],
+    [930, 186, 1062, 292], [288, 388, 384, 474], [0, 1880, MY.w, 2000]];   // splayed corners where the road trains swing wide, and the far end of the entry road
+  const inR = (x, y, r) => x > r[0] && x < r[2] && y > r[1] && y < r[3];
+  const open = (x, y) => x < 2 || x > MY.w - 2 || y < 2 || MY_ROADS.some(r => inR(x, y, r)) || noBund.some(r => inR(x, y, r)) || myHitStatic(x, y, 2);
+  const out = [];
+  for (const [x0, y0, x1, y1] of MY_ROADS) for (const [ax, ay, bx, by, nx, ny] of [[x0, y0, x1, y0, 0, -1], [x0, y1, x1, y1, 0, 1], [x0, y0, x0, y1, -1, 0], [x1, y0, x1, y1, 1, 0]]) {
+    const len = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / len, uy = (by - ay) / len, o = MY_BUND_W / 2 + 1;
+    let run = null;
+    for (let d = 0; d <= len; d += 8) {
+      const px = ax + ux * d + nx * o, py = ay + uy * d + ny * o;
+      const ok = [-MY_BUND_TRIM, 0, MY_BUND_TRIM].every(k => !open(px + ux * k, py + uy * k));
+      if (ok) { if (!run) run = { d0: d }; run.d1 = d; }
+      if ((!ok || d + 8 > len) && run) { if (run.d1 - run.d0 >= 40) out.push({ x0: ax + ux * run.d0 + nx * o, y0: ay + uy * run.d0 + ny * o, x1: ax + ux * run.d1 + nx * o, y1: ay + uy * run.d1 + ny * o }); run = null; }
+    }
+  }
+  return out;
+})());
+const myOnBund = (x, y, m) => myBunds().some(b => x > Math.min(b.x0, b.x1) - MY_BUND_W / 2 - m && x < Math.max(b.x0, b.x1) + MY_BUND_W / 2 + m && y > Math.min(b.y0, b.y1) - MY_BUND_W / 2 - m && y < Math.max(b.y0, b.y1) + MY_BUND_W / 2 + m);
 
 // ---- traffic: pink road trains, dump trucks, a loader, white utes and the odd water cart, each on a loop ----
 const MY_KIND = {   // turn rate, cruising and turning speed, look-ahead
@@ -2467,6 +2491,7 @@ function updateRomYard(dt) {
   if (f.x < 4 || f.x > MY.w - 4 || f.y < 4) return myCrash('Off the edge of the ROM pad!', prev);
   const pts = myRigPts();
   if (pts.some(p => myHitStatic(p.x, p.y, 7))) return myCrash('Hit something! Watch your trailers on the turns', prev);
+  if (pts.some(p => myOnBund(p.x, p.y, 3))) return myCrash('Into the windrow! Keep it between the bunds', prev);
   if (Math.abs(rmy.v) > 1 && rmy.movers.some(m => myMoverPts(m).some(a => pts.some(b => Math.hypot(a.x - b.x, a.y - b.y) < a.r + 8)))) return myCrash('Collision with another vehicle!', prev);   // standing still, it's the other driver's job to wait
   // up the haul road onto the ROM pad at Finger 1: on to loading
   if (f.y < MY_PAD.y && f.x > MY_PAD.x0 && f.x < MY_PAD.x1) {
@@ -2587,6 +2612,15 @@ function drawRomYard() {
   const bw = !foot && myBowser();
   if (bw) { const s = Math.sign(rmy.x - bw.x); flat(Math.min(bw.x + s * (MY_BW / 2 + 6), bw.x + s * (MY_BW / 2 + 66)), bw.y - MY_BL / 2, Math.max(bw.x + s * (MY_BW / 2 + 6), bw.x + s * (MY_BW / 2 + 66)), bw.y + MY_BL / 2, 'rgba(90,220,90,.22)'); }
   const list = [];
+  for (const b of myBunds()) {   // each run cut into short pieces (a wide gravel base and a rounded crest) so they sort against the trucks
+    if (Math.max(b.x0, b.x1) < cx - 700 || Math.min(b.x0, b.x1) > cx + 700 || Math.max(b.y0, b.y1) < cy - 700 || Math.min(b.y0, b.y1) > cy + 700) continue;
+    const len = Math.hypot(b.x1 - b.x0, b.y1 - b.y0), n = Math.max(1, Math.ceil(len / 26)), along = Math.abs(b.x1 - b.x0) > Math.abs(b.y1 - b.y0);
+    for (let k = 0; k < n; k++) {
+      const x = b.x0 + (b.x1 - b.x0) * (k + .5) / n, y = b.y0 + (b.y1 - b.y0) * (k + .5) / n, [vx, vy] = V(x, y); if (!near(vy)) continue;
+      const pl = len / n + 1, bw = along ? pl : MY_BUND_W, bl = along ? MY_BUND_W : pl, lump = 1.5 * hash(Math.round(x) * 7 + Math.round(y) * 13);
+      list.push({ y: vy, fn: () => { prism(vx, vy, bw * Z, bl * Z, 0, 6, '#8f7864', ang); prism(vx, vy, (along ? bw : bw * .55) * Z, (along ? bl * .55 : bl) * Z, 6, 10 + lump, '#a88d74', ang); } });
+    }
+  }
   const wall = (xc, yc, w, l, z0, z1, col) => {   // upright box cut along its length so it sorts against passing trucks
     const n = Math.max(1, Math.ceil(l * Z / 60));
     for (let k = 0; k < n; k++) { const yy = yc - l / 2 + l * (k + .5) / n, [vx, vy] = V(xc, yy); if (near(vy)) list.push({ y: vy, fn: () => prism(vx, vy, w * Z, l / n * Z, z0, z1, col, ang) }); }
@@ -2691,6 +2725,7 @@ function myMiniMap() {   // top-down map of the yard, north up
   for (const b of MY_BOWSERS) rect(X(b.x - MY_BW / 2), Y(b.y - MY_BL / 2), MY_BW * k, MY_BL * k, '#f2c200');
   rect(X(MY_DOME.x0), Y(MY_DOME.y0), (MY_DOME.x1 - MY_DOME.x0) * k, (MY_DOME.y1 - MY_DOME.y0) * k, 'rgba(240,240,236,.8)');
   for (const F of [MY_FINGER, ...MY_FINGERS_N]) rect(X(F.x0), Y(F.y0), (F.x1 - F.x0) * k, (F.y1 - F.y0) * k, '#5a200c');
+  ctx.strokeStyle = '#c9ab8e'; ctx.lineWidth = .8; ctx.beginPath(); for (const b of myBunds()) { ctx.moveTo(X(b.x0), Y(b.y0)); ctx.lineTo(X(b.x1), Y(b.y1)); } ctx.stroke();
   rect(X(MY_DUST.x0), Y(MY_DUST.y0), (MY_DUST.x1 - MY_DUST.x0) * k, (MY_DUST.y1 - MY_DUST.y0) * k, 'rgba(150,200,240,.6)');
   ctx.fillStyle = '#d22'; ctx.beginPath(); ctx.arc(X(MY_STOP.x - 43), Y(MY_STOP.y + 9), 2.2, 0, 7); ctx.fill();
   for (const m of rmy.movers) { ctx.fillStyle = m.kind === 'rig' ? '#f062a4' : m.kind === 'ute' ? '#fff' : m.kind === 'water' ? '#4a93dc' : '#f2b200'; ctx.beginPath(); ctx.arc(X(m.x), Y(m.y), 1.8, 0, 7); ctx.fill(); }
